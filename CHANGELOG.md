@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to ICOR Focus. Versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-11-30
+
+The first public release under the PolyForm Shield License 1.0.0 (see `LICENSE`).
+
+ICOR Focus shows where your attention actually goes: you sit in the center of the map, today's work orbits close, older work ripples outward, and every entity type keeps its own color and shape. Part of the ICOR for Life suite.
+
+Versions before 1.0.0 were published under earlier licences and stay under them: the MIT License from 0.7.0, and the ICOR for Life Source-Available License (Code) v1.0 before that. Their history is not part of this repository.
