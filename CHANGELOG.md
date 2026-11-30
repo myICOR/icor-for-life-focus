@@ -6,6 +6,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 Releases before 0.6.0 carry their notes on the GitHub release itself
 (the commit subjects since the previous tag).
 
+## [0.9.1] - 2026-11-30
+
+### Changed
+- Licence: from this version on, PolyForm Shield 1.0.0, held by Paperless Movement, S.L. (source available: use it for anything, change it for your own use, no competing product or service). Earlier versions stay under the MIT License.
+
 ## [0.9.0] - 2026-11-28
 
 ### Changed
