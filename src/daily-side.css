@@ -12,4 +12,4 @@
 /* "In focus: Heat pumps · Pricing · Hiring": the topics as quiet words that open their note */
 .ids-note.ifocus-side-topics { padding-top: var(--size-4-2, 8px); }
 .ifocus-side-topic.ifocus-side-topic { display: inline; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; color: inherit; cursor: pointer; }
-.ifocus-side-topic:hover { color: var(--ik-text, var(--text-normal)); text-decoration: underline; text-decoration-color: var(--ik-border-2, var(--background-modifier-border-focus)); text-underline-offset: 3px; }
+.ifocus-side-topic:hover { color: var(--ik-text, var(--text-normal)); border-bottom: 1px solid var(--ik-border-2, var(--background-modifier-border-focus)); }
