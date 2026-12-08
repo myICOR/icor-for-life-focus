@@ -1,8 +1,14 @@
 {
   "name": "icor-for-life-focus",
+  "version": "3.0.0",
   "private": true,
+  "description": "See whether everything is under control, then your day, what is overdue, your Inbox, the projects that need you and where your attention went. Part of the ICOR for Life suite. Works best with the free ICOR for Life folder from myicor.com.",
+  "author": "Paperless Movement S.L.",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "build": "node scripts/build.mjs",
+    "lint": "node scripts/lint.mjs",
+    "test": "node --test test/*.test.mjs",
+    "gate": "node scripts/build.mjs --check && node scripts/lint.mjs && node --test test/*.test.mjs"
   },
   "license": "PolyForm-Shield-1.0.0"
 }

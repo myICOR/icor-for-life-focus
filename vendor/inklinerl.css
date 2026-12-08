@@ -1,0 +1,37 @@
+/* INKLINERL dense layer for ICOR Focus (2.5.0). Copied from the approved mockups' kit.css (vault: 08 Workbench/2026-12-04
+   Linear UI study and INKLINER upgrade/.work/mockups/css/kit.css), the components Focus draws, every token with an
+   Obsidian fallback, so it looks right under any theme and without another plugin. Re-sync when inkline-design's
+   feat/inklinerl lands. scripts/build.mjs writes this file into styles.css between the INKLINERL markers. */
+.ifocus-root, .ifocus-help-sheet {
+  --ik-row-dense: 32px;
+  --ik-float-sm: inset 0 1px 0 color-mix(in srgb, var(--ik-paper, #F6F3EC) 7%, transparent), 0 0 0 1px color-mix(in srgb, var(--ik-paper, #F6F3EC) 10%, transparent), 0 1px 2px rgb(0 0 0 / .24), 0 8px 20px -6px rgb(0 0 0 / .32);
+}
+.theme-light .ifocus-root, .theme-light .ifocus-help-sheet {
+  --ik-float-sm: inset 0 1px 0 rgb(255 255 255 / .9), 0 0 0 1px color-mix(in srgb, var(--ik-ink, #090A0C) 10%, transparent), 0 1px 2px rgb(40 30 10 / .06), 0 8px 20px -6px rgb(40 30 10 / .14);
+}
+
+/* keys: bare inside menus and rows, small keycaps in a foot */
+.ik-key.ik-key--bare { background: none; box-shadow: none; border: 0; min-width: 0; padding: 0; height: auto; color: var(--ik-text-3, var(--text-faint)); font: 500 var(--ik-t-meta, 12px)/16px var(--ik-font-body, var(--font-interface)); letter-spacing: .02em; }
+
+/* dense menu items (also the detail pane's actions) */
+.ik-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; height: var(--ik-row-dense, 32px); padding: 0 8px; border: 0; border-radius: var(--ik-r-xs, 6px); background: transparent; box-shadow: none; color: var(--ik-text, var(--text-normal)); font: 400 var(--ik-t-ui, 13.5px)/1 var(--ik-font-body, var(--font-interface)); white-space: nowrap; text-align: left; cursor: var(--cursor, pointer); }
+.ik-menu__item .svg-icon { width: 16px; height: 16px; color: var(--ik-text-2, var(--text-muted)); }
+.ik-menu__item.is-sel, .ik-menu__item:hover { background: var(--ik-fill-2, var(--background-modifier-hover)); }
+.ik-menu__label { padding: 6px 8px 2px; font-size: 11.5px; font-weight: 500; color: var(--ik-text-3, var(--text-faint)); }
+@media (pointer: coarse) { .ik-menu__item { height: 44px; } }
+
+/* the properties column: 30px rows of label and value; an empty value is a verb in text-3 */
+.ik-props { padding: 12px; }
+.ik-prop { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; min-height: 30px; padding: 0 6px; border-radius: var(--ik-r-xs, 6px); }
+.ik-prop:hover { background: var(--ik-fill, var(--background-modifier-hover)); }
+.ik-prop__k { color: var(--ik-text-2, var(--text-muted)); font-size: var(--ik-t-meta, 12px); }
+.ik-prop__v { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; color: var(--ik-text, var(--text-normal)); }
+.ik-prop__v.is-empty { color: var(--ik-text-3, var(--text-faint)); }
+
+/* a list group head: 34px, caret, glyph, name, count; the text colour at 4 % as its fill; sticky */
+.ik-group { position: sticky; top: 0; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: var(--ik-r-xs, 6px); background: color-mix(in srgb, var(--ik-text, var(--text-normal)) 4%, var(--ik-surface, var(--background-primary))); color: var(--ik-text, var(--text-normal)); font-weight: 500; z-index: 1; }
+.ik-group .ct { color: var(--ik-text-3, var(--text-faint)); font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* a dense row's right cluster: chips and the day, tabular figures */
+.ik-row__meta { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--ik-text-3, var(--text-faint)); font-size: var(--ik-t-meta, 12px); font-variant-numeric: tabular-nums; flex: none; }
+.ik-row__meta .ik-chip { height: 22px; }

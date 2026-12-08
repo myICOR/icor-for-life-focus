@@ -1,0 +1,15 @@
+/* ICOR Focus's rows in the daily page's side (2.6.0): only what the kit's side look leaves to Focus. Tokens only, no
+   marker, no gold; the kit draws the rows, the 32 / 56 px heights and the glyph on the first line (rule 17). */
+
+/* the Outer World inbox row: "5 sources not read yet · Reading queue ›", the chevron after its words */
+.ids-row.ifocus-side-sources > .ids-row__m { flex-direction: row-reverse; }
+.ids-row.ifocus-side-sources > .ids-row__m .ids-mi svg { width: 12px; height: 12px; }
+
+/* a goal of the quarter: its type's glyph in the goal's own type colour (the schema's, set on the row), the Key Element's diamond in the Control green */
+.ids-row.ifocus-side-goal > .ids-gi { color: var(--ifocus-goal-ink, var(--ik-text-2, var(--text-muted))); }
+.ids-row.ifocus-side-goal .ids-row__sub .ids-si { color: var(--ik-place-control, var(--color-green)); }
+
+/* "In focus: Heat pumps · Pricing · Hiring": the topics as quiet words that open their note */
+.ids-note.ifocus-side-topics { padding-top: var(--size-4-2, 8px); }
+.ifocus-side-topic.ifocus-side-topic { display: inline; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; color: inherit; cursor: pointer; }
+.ifocus-side-topic:hover { color: var(--ik-text, var(--text-normal)); text-decoration: underline; text-decoration-color: var(--ik-border-2, var(--background-modifier-border-focus)); text-underline-offset: 3px; }
