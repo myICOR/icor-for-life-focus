@@ -142,6 +142,7 @@ class TodayPanel {
     }
     if (r.over) {
       /* more than five Weekly Goals: one quiet glyph and the words, never red (INKLINERL, learned while making the mockups) */
+      meta.addClass('has-over');
       const w = meta.createSpan('ifocus-over');
       setIcon(w.createSpan('ifocus-over-icon'), 'alert-circle');
       w.createSpan({ text: `${r.over} over five` });
