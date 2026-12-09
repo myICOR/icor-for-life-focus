@@ -332,7 +332,41 @@ class FocusView extends ItemView {
       this.select(id, true, false, 'click');
     });
     el.addEventListener('dblclick', () => { const f = primaryAction(subject); if (f) f.run(); });
+    /* 3.0.2: a row with properties to change (a task's Status, Due, Project; a project's Status) has them in its menu
+       too, by right-click or a long press, so they change from Home as well as from Context */
+    if ((subject.actions || []).some((a) => a.prop)) {
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        this.select(id, true, false, 'arrow');
+        this.rowMenu(subject, { x: e.clientX, y: e.clientY });
+      });
+    }
     return el;
+  }
+
+  /* The row's menu (3.0.2): the property pickers first, then the rest of what it can do, each with its key. A picker
+     opens where the menu was. */
+  rowMenu(subject, pos) {
+    const menu = new Menu();
+    const acts = subject.actions || [];
+    const props = acts.filter((a) => a.prop);
+    const rest = acts.filter((a) => !a.prop && a.id !== 'next');
+    const item = (a) => menu.addItem((mi) => {
+      mi.setTitle(a.label + (a.prop ? '…' : '')).setIcon(a.icon || 'arrow-right').onClick(() => (a.prop ? a.run(pos) : a.run()));
+      const dom = mi.dom || mi.domEl;
+      if (a.key && dom && dom.ownerDocument) {
+        const k = dom.ownerDocument.createElement('span');
+        k.className = 'ik-key ik-key--quiet ifocus-menu-cap';
+        k.setAttribute('aria-hidden', 'true');
+        k.textContent = a.key;
+        dom.appendChild(k);
+      }
+    });
+    props.forEach(item);
+    if (props.length && rest.length) menu.addSeparator();
+    rest.forEach(item);
+    menu.showAtPosition(pos);
+    return menu;
   }
 
   /* After a panel drew: keep the selection when its item is still there, else the one now in its place (the next one

@@ -2,6 +2,14 @@
 
 All notable changes to ICOR Focus. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.2] - 2026-12-09
+
+- Fixed: on Home and in Context ("Selected in Focus") a task's Status, Due and Project could not be changed. Each one now opens ICOR Planner's own picker: Status (Open or Done, with Undo), Due (Today, Tomorrow, Friday, Next week, Another day…, No due date), Planned or When (the day it is planned on) and Project (find a project or habit, or make a new one from what you type). Click the row or press Enter on it in Context; D (due date) and L (project) work on Home's selected row too; a right-click on a Home row shows the same pickers.
+- A project's Status in Context opens a picker too: Draft, Started, Paused, Finished, Dropped, each by its shape, with Undo. P still pauses it.
+- A task's "Plan it on the board" is "Open the board" now (P), so it never reads like the Planned picker beside it; Project offers "No project" for a linked task.
+- An overdue task says which day is late: Planned and Due are two rows, never a planned day shown as Due.
+- Needs ICOR Planner 2.0.3 for the task pickers; with ICOR Planner off or older, the rows say their value and offer nothing (no more "Set project" that does nothing).
+
 ## [3.0.1] - 2026-12-08
 
 - ICOR kit 1.15.0: clean for the directory's source and CSS scan (Obsidian's createEl, no unnecessary type assertions, no text-decoration-color, clip-path, column-gap or :has in the settings look); nothing behaves differently

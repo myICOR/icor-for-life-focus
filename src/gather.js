@@ -59,6 +59,13 @@ function gatherProjects(app, idx, planner, today, asked) {
   return { source: 'files', projects: N.projectsFromFiles({ projects, tasks, today, resolveGoal }) };
 }
 
+/* The day that makes a task late (3.0.2): the earliest of its due and planned days that has passed, else the one it
+   has. A task planned last Thursday and due tomorrow is late since Thursday. Pure. */
+function lateDayOf(due, planned, today) {
+  const past = [due, planned].filter((d) => typeof d === 'string' && d && (!today || d < today)).sort();
+  return past[0] || due || planned || null;
+}
+
 /* Overdue tasks that belong to no project, from the files, each with the day it was due (2.5.0). Kept on the index for
    the day (2.16.0): the index is made again whenever a note's properties change. */
 function looseOverdue(idx, today) {
@@ -67,9 +74,9 @@ function looseOverdue(idx, today) {
   for (const f of idx.of(S.T.task)) {
     const st = S.taskStateOf(idx.frontOf(f.path), today);
     if (!st.overdue || idx.life.projectOfTask(f.path)) continue;
-    out.push({ path: f.path, title: st.title || f.basename, due: st.due, plannedDay: st.plannedDay });
+    out.push({ path: f.path, title: st.title || f.basename, due: st.due, plannedDay: st.plannedDay, lateDay: lateDayOf(st.due, st.plannedDay, today) });
   }
-  out.sort((a, b) => String(a.due || a.plannedDay || '').localeCompare(String(b.due || b.plannedDay || '')));
+  out.sort((a, b) => String(a.lateDay || '').localeCompare(String(b.lateDay || '')));
   if (idx.memo) idx.memo.set('loose\n' + today, out.slice());
   return out;
 }
@@ -331,4 +338,4 @@ async function gatherToday(ctx) {
   return out;
 }
 
-module.exports = { vaultIndex, gatherProjects, looseOverdue, gatherInbox, unreadSources, gatherLife, driftItems, gatherHabits, gatherJournal, gatherHighlights, gatherAi, leadBotName, gatherToday, nameOf, weekGoalsOf, versionAtLeast, PLANNER_WEEKLY_GOALS };
+module.exports = { vaultIndex, gatherProjects, looseOverdue, lateDayOf, gatherInbox, unreadSources, gatherLife, driftItems, gatherHabits, gatherJournal, gatherHighlights, gatherAi, leadBotName, gatherToday, nameOf, weekGoalsOf, versionAtLeast, PLANNER_WEEKLY_GOALS };

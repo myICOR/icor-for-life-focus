@@ -588,6 +588,8 @@ body:not(.is-popout-window):not(.is-mobile) .workspace-split.mod-root .ifocus-ro
 .ifocus-cx-st.is-done { color: var(--ik-state-done, var(--ik-positive, var(--color-green))); }
 .ifocus-cx-prop.is-action { cursor: var(--cursor, pointer); }
 .ifocus-cx-prop.is-action:hover { background: var(--ik-fill, var(--background-modifier-hover)); }
+/* 3.0.2: a key in a row's menu (right-click on Home), as the Planner's menus show it */
+.ifocus-menu-cap { flex: none; margin-left: var(--size-4-3, 12px); }
 .ifocus-cx-props .ik-prop__v.is-empty { color: var(--ik-text-3, var(--text-faint)); }
 .ifocus-cx-key.ik-key { margin-left: auto; flex: none; }
 .ifocus-cx-quote { padding: var(--size-4-3, 12px); border-radius: var(--ik-r-sm, 8px); box-shadow: inset 0 0 0 1px var(--ik-border, var(--background-modifier-border)); color: var(--ik-text-2, var(--text-muted)); font-size: var(--ik-t-meta, 12px); line-height: 18px; overflow-wrap: anywhere; }

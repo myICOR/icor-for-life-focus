@@ -25,9 +25,11 @@ const IDS = {
 
 /* The methods Focus may call on each plugin's api. */
 const METHODS = {
+  /* task and editTask (ICOR Planner 2.0.3, api "1.4"): what may change on a task and the Planner's own picker for it
+     (Status, Due, When, Project on Home and in Context, 3.0.2) */
   /* generation (ICOR Planner 1.25, ICOR-83): a number that moves whenever an answer may have; Focus keeps its answers
      while it stays the same */
-  planner: ['today', 'week', 'projects', 'projectTasks', 'events', 'habit', 'setTask', 'open', 'addTask', 'generation'],
+  planner: ['today', 'week', 'projects', 'projectTasks', 'events', 'habit', 'setTask', 'open', 'addTask', 'generation', 'task', 'editTask'],
   journal: ['entries', 'streak', 'newEntry', 'open'],
   objects: ['typeColor', 'typeOf', 'schema'],
   chat: ['openWith', 'isReady', 'capabilities'],
