@@ -1016,6 +1016,37 @@ class IcorFocusPlugin extends Plugin {
     this.refreshViews(true);
   }
 
+  /* Delete from the Inbox (3.0.3, Tom 9 Dec: "the option to directly delete notes there too, so accidentally created
+     notes/canvases can get deleted"): the file goes to the vault's own trash folder, `.trash` (Obsidian's own, hidden,
+     never synced), so Undo can put it back. Returns where it went, or null when it could not be moved. */
+  async trashInboxFile(path) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    const adapter = this.app.vault.adapter;
+    if (!f || !adapter || typeof adapter.rename !== 'function') return null;
+    if (!(await adapter.exists('.trash'))) await adapter.mkdir('.trash');
+    const slash = path.lastIndexOf('/');
+    const name = path.slice(slash + 1);
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let to = `.trash/${name}`;
+    for (let n = 2; await adapter.exists(to); n++) to = `.trash/${stem} ${n}${ext}`;
+    await adapter.rename(path, to);
+    this.inboxMoved();
+    this.refreshViews(true);
+    return to;
+  }
+
+  /* Undo of a delete: back to where it was, unless something new took that place. */
+  async restoreInboxFile(from, path) {
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(from)) || (await adapter.exists(path))) return false;
+    await adapter.rename(from, path);
+    this.inboxMoved();
+    this.refreshViews(true);
+    return true;
+  }
+
   async bringBackFile(path) {
     this.settings.inboxSkipped = Intake.bringBack(this.settings.inboxSkipped, path);
     await this.saveSettings();

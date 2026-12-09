@@ -9418,6 +9418,8 @@ class InboxPanel {
     if (host.hasCommand('file-explorer:move-file')) acts.push({ id: 'move', label: 'Move to a folder', icon: 'folder-input', key: 'M', short: 'move', run: () => plugin.runOn(it.path, 'file-explorer:move-file') });
     if (plugin.hasChat()) acts.push({ id: 'ai', label: `Process with ${host.leadName() || 'AI'}`, icon: 'sparkles', key: 'A', short: `ask ${host.leadName() || 'AI'}`, ai: true, run: () => host.openWithAi(INBOX_PROMPT(name), [it.path]) });
     acts.push({ id: 'skip', label: 'Nothing to do', icon: 'circle-slash', key: 'X', short: 'nothing to do', run: () => host.setAsideFile(it.path, name) });
+    // 3.0.3: delete what was made by accident (an empty canvas, a stray note); to the vault's trash, with Undo
+    acts.push({ id: 'delete', label: 'Delete', icon: 'trash-2', key: 'D', short: 'delete', run: () => host.deleteFile(it.path, name) });
     const props = [{ k: 'Kind', v: kind }, { k: 'Folder', v: folder }, { k: 'Waiting', v: it.age == null ? 'Not known' : (it.age === 0 ? 'Since today' : I.ageText(it.age)), num: true, empty: it.age == null }];
     const why = it.handwriting ? 'A page you wrote in ICOR Handwriting, not processed yet: read it into text and link it to what it is about.'
       : g.kind === 'scans' ? 'A scan waiting to be filed: make it a document or a source, linked to what it belongs to.'
@@ -12117,6 +12119,37 @@ class IcorFocusPlugin extends Plugin {
     await this.saveSettings();
     this.inboxMoved();
     this.refreshViews(true);
+  }
+
+  /* Delete from the Inbox (3.0.3, Tom 9 Dec: "the option to directly delete notes there too, so accidentally created
+     notes/canvases can get deleted"): the file goes to the vault's own trash folder, `.trash` (Obsidian's own, hidden,
+     never synced), so Undo can put it back. Returns where it went, or null when it could not be moved. */
+  async trashInboxFile(path) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    const adapter = this.app.vault.adapter;
+    if (!f || !adapter || typeof adapter.rename !== 'function') return null;
+    if (!(await adapter.exists('.trash'))) await adapter.mkdir('.trash');
+    const slash = path.lastIndexOf('/');
+    const name = path.slice(slash + 1);
+    const dot = name.lastIndexOf('.');
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let to = `.trash/${name}`;
+    for (let n = 2; await adapter.exists(to); n++) to = `.trash/${stem} ${n}${ext}`;
+    await adapter.rename(path, to);
+    this.inboxMoved();
+    this.refreshViews(true);
+    return to;
+  }
+
+  /* Undo of a delete: back to where it was, unless something new took that place. */
+  async restoreInboxFile(from, path) {
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(from)) || (await adapter.exists(path))) return false;
+    await adapter.rename(from, path);
+    this.inboxMoved();
+    this.refreshViews(true);
+    return true;
   }
 
   async bringBackFile(path) {
@@ -15175,7 +15208,7 @@ const HELP = {
   inbox: 'The Inbox is everything still waiting to be processed: the files in your Inbox folder, a group for each folder in it, the lines of your daily notes not carried on yet, and the sources you have not read. Select a row to see what it is and what you can do with it; Nothing to do sets it aside here and never changes the note.',
   list: 'The List is a table of everything that had your attention: grouped by area of your life, with who did the work and how much attention each day had in the last week. Save the filters as a view; Shift and a number open it.',
 };
-const HELP_KEYS_INBOX = [['↑ ↓', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T N S', 'carry a line on as a task, a note, a source'], ['F M P', 'turn into an object, move, process'], ['A', 'ask your AI'], ['X', 'nothing to do'], ['R', 'the reading queue'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
+const HELP_KEYS_INBOX = [['↑ ↓', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T N S', 'carry a line on as a task, a note, a source'], ['F M P', 'turn into an object, move, process'], ['A', 'ask your AI'], ['X', 'nothing to do'], ['D', 'delete (Undo in the notice)'], ['R', 'the reading queue'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
 const HELP_KEYS_MAP = [['1 2 3', 'Today, Map, List'], ['← ↑ ↓ →', 'the nearest item that way'], ['⌘↓ ⌘↑', 'the next or previous area'], ['Home', 'the most attended item'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['esc', 'close the card'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
 const HELP_KEYS = [['1 2 3', 'Today, Map, List'], ['↑ ↓ ← →', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T G A P', 'the actions Context shows'], ['⌘⇧J', 'go to Context and back'], ['⇧1–9', 'a saved view'], ['?', 'this sheet']];
 class HelpModal extends Modal {
@@ -15967,6 +16000,13 @@ class FocusInboxView extends FocusView {
   async setAsideLine(l) {
     await this.plugin.setAsideLine(l.day, l.text);
     this.plugin.undoNotice('Nothing to do: set aside.', () => this.plugin.bringBackLine(l.day, l.text));
+  }
+
+  /* Delete on a file (3.0.3): to the vault's trash folder at once, no dialog; Undo in the notice puts it back. */
+  async deleteFile(path, name) {
+    const to = await this.plugin.trashInboxFile(path);
+    if (!to) { new Notice(`${name} could not be deleted.`); return; }
+    this.plugin.undoNotice(`Deleted ${name}.`, () => this.plugin.restoreInboxFile(to, path));
   }
 
   /* Nothing to do on a file: kept in data.json by its path, never in the note; Undo in the notice. */

@@ -126,6 +126,8 @@ class InboxPanel {
     if (host.hasCommand('file-explorer:move-file')) acts.push({ id: 'move', label: 'Move to a folder', icon: 'folder-input', key: 'M', short: 'move', run: () => plugin.runOn(it.path, 'file-explorer:move-file') });
     if (plugin.hasChat()) acts.push({ id: 'ai', label: `Process with ${host.leadName() || 'AI'}`, icon: 'sparkles', key: 'A', short: `ask ${host.leadName() || 'AI'}`, ai: true, run: () => host.openWithAi(INBOX_PROMPT(name), [it.path]) });
     acts.push({ id: 'skip', label: 'Nothing to do', icon: 'circle-slash', key: 'X', short: 'nothing to do', run: () => host.setAsideFile(it.path, name) });
+    // 3.0.3: delete what was made by accident (an empty canvas, a stray note); to the vault's trash, with Undo
+    acts.push({ id: 'delete', label: 'Delete', icon: 'trash-2', key: 'D', short: 'delete', run: () => host.deleteFile(it.path, name) });
     const props = [{ k: 'Kind', v: kind }, { k: 'Folder', v: folder }, { k: 'Waiting', v: it.age == null ? 'Not known' : (it.age === 0 ? 'Since today' : I.ageText(it.age)), num: true, empty: it.age == null }];
     const why = it.handwriting ? 'A page you wrote in ICOR Handwriting, not processed yet: read it into text and link it to what it is about.'
       : g.kind === 'scans' ? 'A scan waiting to be filed: make it a document or a source, linked to what it belongs to.'
