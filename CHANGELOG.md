@@ -2,6 +2,10 @@
 
 All notable changes to ICOR Focus. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.3] - 2026-12-09
+
+- **Delete from the Inbox.** Every file waiting in the Inbox (a note, a canvas, a PDF, a handwritten page) has Delete, key D: it goes to the vault's own trash folder at once, and Undo in the notice puts it back. For what was made by accident.
+
 ## [3.0.2] - 2026-12-09
 
 - Fixed: on Home and in Context ("Selected in Focus") a task's Status, Due and Project could not be changed. Each one now opens ICOR Planner's own picker: Status (Open or Done, with Undo), Due (Today, Tomorrow, Friday, Next week, Another day…, No due date), Planned or When (the day it is planned on) and Project (find a project or habit, or make a new one from what you type). Click the row or press Enter on it in Context; D (due date) and L (project) work on Home's selected row too; a right-click on a Home row shows the same pickers.

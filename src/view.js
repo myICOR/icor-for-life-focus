@@ -90,7 +90,7 @@ const HELP = {
   inbox: 'The Inbox is everything still waiting to be processed: the files in your Inbox folder, a group for each folder in it, the lines of your daily notes not carried on yet, and the sources you have not read. Select a row to see what it is and what you can do with it; Nothing to do sets it aside here and never changes the note.',
   list: 'The List is a table of everything that had your attention: grouped by area of your life, with who did the work and how much attention each day had in the last week. Save the filters as a view; Shift and a number open it.',
 };
-const HELP_KEYS_INBOX = [['↑ ↓', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T N S', 'carry a line on as a task, a note, a source'], ['F M P', 'turn into an object, move, process'], ['A', 'ask your AI'], ['X', 'nothing to do'], ['R', 'the reading queue'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
+const HELP_KEYS_INBOX = [['↑ ↓', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T N S', 'carry a line on as a task, a note, a source'], ['F M P', 'turn into an object, move, process'], ['A', 'ask your AI'], ['X', 'nothing to do'], ['D', 'delete (Undo in the notice)'], ['R', 'the reading queue'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
 const HELP_KEYS_MAP = [['1 2 3', 'Today, Map, List'], ['← ↑ ↓ →', 'the nearest item that way'], ['⌘↓ ⌘↑', 'the next or previous area'], ['Home', 'the most attended item'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['esc', 'close the card'], ['⌘⇧J', 'go to Context and back'], ['?', 'this sheet']];
 const HELP_KEYS = [['1 2 3', 'Today, Map, List'], ['↑ ↓ ← →', 'move'], ['space', 'show it in Context'], ['↵', 'open'], ['⌘↵', 'open in a new tab'], ['T G A P', 'the actions Context shows'], ['⌘⇧J', 'go to Context and back'], ['⇧1–9', 'a saved view'], ['?', 'this sheet']];
 class HelpModal extends Modal {
@@ -882,6 +882,13 @@ class FocusInboxView extends FocusView {
   async setAsideLine(l) {
     await this.plugin.setAsideLine(l.day, l.text);
     this.plugin.undoNotice('Nothing to do: set aside.', () => this.plugin.bringBackLine(l.day, l.text));
+  }
+
+  /* Delete on a file (3.0.3): to the vault's trash folder at once, no dialog; Undo in the notice puts it back. */
+  async deleteFile(path, name) {
+    const to = await this.plugin.trashInboxFile(path);
+    if (!to) { new Notice(`${name} could not be deleted.`); return; }
+    this.plugin.undoNotice(`Deleted ${name}.`, () => this.plugin.restoreInboxFile(to, path));
   }
 
   /* Nothing to do on a file: kept in data.json by its path, never in the note; Undo in the notice. */
