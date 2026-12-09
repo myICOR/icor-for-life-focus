@@ -167,9 +167,12 @@ function todaySections(data, opts = {}) {
   /* Overdue: each task with the day it was due (never one already in Your day: one fact in one place) */
   const inDay = new Set(out.length ? out[0].rows.map((r) => r.path).filter(Boolean) : []);
   const overdue = (data.overdue || []).filter((t) => !inDay.has(t.path)).map((t) => ({ id: 'overdue:' + t.path, kind: 'overdue', title: t.title, path: t.path,
-    due: t.due || t.plannedDay || null,
-    /* 2.12.0: the day it was due is the row's warning, in red with its word ("Yesterday", "Overdue · Wed") */
-    late: lateText(t.due || t.plannedDay, now, { done: !!t.done, late: true }),
+    due: t.lateDay || t.due || t.plannedDay || null,
+    /* 3.0.2: the two days apart, so Context says which one is late (Planned or Due) and changes the right one */
+    dueDay: t.due || null, plannedDay: t.plannedDay || null,
+    /* 2.12.0: the day it was due is the row's warning, in red with its word ("Yesterday", "Overdue · Wed"); 3.0.2: the
+       day that is late (a task planned Thursday and due tomorrow is late since Thursday) */
+    late: lateText(t.lateDay || t.due || t.plannedDay, now, { done: !!t.done, late: true }),
     meta: t.project ? [nameOf(t.project)] : [] }));
   if (overdue.length) {
     /* every one of them in no project: the head says it once, the rows drop it */

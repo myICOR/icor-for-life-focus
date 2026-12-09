@@ -12,7 +12,20 @@
 'use strict';
 
 /* global IcorKit: the ICOR kit, at the top of main.js (the vault's schema, folders, colours, daily notes) */
-const { Plugin, Notice, debounce, normalizePath, FuzzySuggestModal } = require('obsidian');
+const { Plugin, Notice, Menu, debounce, normalizePath, FuzzySuggestModal } = require('obsidian');
+
+/* A project status by shape in its picker (3.0.2), the shapes Context draws: Draft dashed, Started part drawn, Paused,
+   Finished ticked, Dropped struck through. */
+const PROJECT_STATUS_ICON = { draft: 'circle-dashed', active: 'circle-dot', paused: 'circle-pause', done: 'circle-check', dropped: 'circle-slash' };
+
+/* Where a picker opens (3.0.2): under an element, at { x, y }, or near the top middle of the window. Pure but for the
+   element's rectangle. */
+function anchorOf(at) {
+  if (at && typeof at.getBoundingClientRect === 'function') { const r = at.getBoundingClientRect(); return { x: r.left, y: r.bottom + 4 }; }
+  if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) return { x: at.x, y: at.y };
+  const w = typeof window !== 'undefined' ? window : null;
+  return { x: w ? Math.round(w.innerWidth / 2) : 0, y: w ? Math.round(w.innerHeight / 3) : 0 };
+}
 const S = require('./schema');
 const D = require('./dates');
 const W = require('./who');
@@ -588,15 +601,21 @@ class IcorFocusPlugin extends Plugin {
 
   /* Pause a started project (the detail pane's P, 2.5.0): its status becomes "paused", with Undo in the notice.
      Only when the member asks; Focus writes nothing else. */
-  async pauseProject(path) {
+  pauseProject(path) { return this.setProjectStatus(path, S.PROJECT_STATUS.paused); }
+
+  /* A project's status, picked in Context (3.0.2) or paused with P: written to the project note, with Undo in the
+     notice. The project is the member's note, so Focus writes it the way Pause always did. */
+  async setProjectStatus(path, status) {
     const f = path && this.app.vault.getAbstractFileByPath ? this.app.vault.getAbstractFileByPath(path) : null;
     if (!f || !this.app.fileManager || typeof this.app.fileManager.processFrontMatter !== 'function') return false;
+    if (!Object.values(S.PROJECT_STATUS).includes(status)) return false;
     let before = null;
-    await this.app.fileManager.processFrontMatter(f, (fm) => { before = fm.status == null ? null : fm.status; fm.status = S.PROJECT_STATUS.paused; });
+    await this.app.fileManager.processFrontMatter(f, (fm) => { before = fm.status == null ? null : fm.status; fm.status = status; });
     const frag = document.createDocumentFragment();
     const wrap = frag.createSpan ? frag.createSpan('ifocus-toast') : document.createElement('span');
     if (!frag.createSpan) frag.appendChild(wrap);
-    wrap.createSpan({ text: `Paused ${this.displayNameOf(path)}. ` });
+    const said = status === S.PROJECT_STATUS.paused ? `Paused ${this.displayNameOf(path)}. ` : `${this.displayNameOf(path)} is ${S.PROJECT_STATUS_LABEL[status]} now. `;
+    wrap.createSpan({ text: said });
     const undo = wrap.createEl('a', { cls: 'ifocus-toast-undo', text: 'Undo' });
     const notice = new Notice(frag, 6000);
     undo.addEventListener('click', async () => {
@@ -604,7 +623,38 @@ class IcorFocusPlugin extends Plugin {
       if (notice && notice.hide) notice.hide();
       this.refreshViews(true);
     });
+    this.refreshViews(true);
     return true;
+  }
+
+  /* The project Status picker (3.0.2): Draft, Started, Paused, Finished, Dropped, the current one ticked, beside `at`
+     (an element or { x, y }). */
+  pickProjectStatus(path, current, at) {
+    const menu = new Menu();
+    for (const st of Object.values(S.PROJECT_STATUS)) {
+      menu.addItem((mi) => mi.setTitle(S.PROJECT_STATUS_LABEL[st]).setIcon(PROJECT_STATUS_ICON[st] || 'circle').setChecked(st === current)
+        .onClick(() => { if (st !== current) void this.setProjectStatus(path, st); }));
+    }
+    const pos = anchorOf(at);
+    menu.showAtPosition(pos);
+    return true;
+  }
+
+  /* A task as ICOR Planner has it (its api.task, 2.0.3 on): its days, its project and `editable` ({ status, due, plan,
+     link }: what may change), or null with no Planner (or an older one), so the rows show their value and offer
+     nothing (3.0.2). */
+  plannerTask(path) {
+    const planner = Suite.apiOf(this.app, 'planner', this.without);
+    if (!planner || !planner.task || !planner.editTask || !path) return null;
+    const t = Suite.call(planner, 'task', path);
+    return t && t.editable && typeof t.editable === 'object' ? t : null;
+  }
+
+  /* The Planner's own picker for one field of a task, beside `at` (3.0.2). False, with a calm notice, without it. */
+  editTask(path, field, at) {
+    const planner = Suite.apiOf(this.app, 'planner', this.without);
+    if (!planner || !planner.editTask) { new Notice('Turn on ICOR Planner to change this task.'); return false; }
+    return Suite.call(planner, 'editTask', path, field, at && typeof at.getBoundingClientRect === 'function' ? at : anchorOf(at)) === true;
   }
 
   async gatherToday(model, aiWork) {
@@ -1149,3 +1199,4 @@ const __test = Object.assign({},
 IcorFocusPlugin.__test = __test;
 
 module.exports = IcorFocusPlugin;
+module.exports.anchorOf = anchorOf;

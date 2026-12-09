@@ -18,6 +18,9 @@ const UI = require('./ui');
 const N = require('./needs');
 const { glyph, glyphOfStatus, taskInk } = require('./glyphs');
 
+/* A word that opens a property's value starts with a capital ("Tomorrow", "Fri"). Pure. */
+const cap = (w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : w);
+
 /* The prompts the AI actions put in the chat, never sent by Focus. */
 const PROMPTS = {
   inbox: 'Help me process my Inbox: go through the open lines of my recent daily notes and what waits in my Inbox, and suggest where each piece goes. Ask me before you change anything.',
@@ -177,7 +180,8 @@ class TodayPanel {
       const days = [d.touched ? d.touched.get(r.path) : null, p.lastActivity ? B.activityIndex(p.lastActivity, d.now) : null].filter((x) => x != null && x >= 0);
       const touched = days.length ? Math.min(...days) : null;
       const props = [
-        { k: 'Status', v: S.PROJECT_STATUS_LABEL[S.projectStatusOf({ status: p.status })] || 'Started', status: glyphOfStatus(S.projectStatusOf({ status: p.status })) },
+        /* 3.0.2: the status is picked here (Draft, Started, Paused, Finished, Dropped), written to the project note */
+        { k: 'Status', v: S.PROJECT_STATUS_LABEL[S.projectStatusOf({ status: p.status })] || 'Started', status: glyphOfStatus(S.projectStatusOf({ status: p.status })), action: 'status' },
         goal ? { k: 'Goal', v: host.nameOf(goal), type: S.T.goal, path: goal } : { k: 'Goal', v: 'Set goal', empty: true, action: 'goal' },
         ke ? { k: 'Key Element', v: host.nameOf(ke), type: S.T.keyElement, path: ke } : { k: 'Key Element', v: 'None yet', empty: true },
       ];
@@ -188,7 +192,8 @@ class TodayPanel {
       }
       if (touched != null) props.push({ k: 'Last touched', v: B.dayWord(touched, d.now) + (node && node.who !== 'me' ? ` · ${node.who === 'ai' ? 'by the AI' : 'with AI'}` : ''), num: true });
       else props.push({ k: 'Last touched', v: 'Not lately', empty: true });
-      const acts = projectActions(p, { planner: !!(d.planner && d.planner.hasProjects), chat: !!d.chat, lead: d.lead, reasons: r.reasons || [] });
+      const acts = [{ id: 'status', label: 'Change the status', icon: 'circle-check', short: 'status', prop: 'Status' }]
+        .concat(projectActions(p, { planner: !!(d.planner && d.planner.hasProjects), chat: !!d.chat, lead: d.lead, reasons: r.reasons || [] }));
       const does = {
         /* 2.9.0: the next task is typed in Context (P1.2); with a Planner that cannot add one, its Projects view */
         next: () => (host.plugin.context && host.plugin.canAddTask && host.plugin.canAddTask() ? host.plugin.context.startAdd(host, host.currentSubject()) : host.openProject(r.path)),
@@ -196,27 +201,13 @@ class TodayPanel {
         ai: () => host.openWithAi(PROMPTS.project(host.nameOf(r.path), r.reasons || []), [r.path]),
         open: () => host.openNote(r.path),
         pause: () => this.plugin.pauseProject(r.path).then(() => this.plugin.refreshViews(true)),
+        status: (el) => this.plugin.pickProjectStatus(r.path, S.projectStatusOf({ status: p.status }), el || this.rowElOf(r.id)),
       };
       return { id: r.id, type: S.T.project, path: r.path, title: r.title, label, kindLine: `Project · ${props[0].v}`, why: projectWhy(r.reasons),
         props, peek: () => host.lastLineOf(r.path).then((t) => (t ? `Last line: “${t}”` : null)),
-        actions: acts.map((a) => Object.assign({}, a, { run: run(does[a.id]) })) };
+        actions: acts.map((a) => Object.assign({}, a, { run: a.id === 'status' ? does.status : run(does[a.id]) })) };
     }
-    if (r.kind === 'overdue') {
-      return { id: r.id, type: S.T.task, path: r.path, title: r.title, label, kindLine: 'Task · Overdue',
-        why: r.due ? `Was due ${B.dayKeyWord(r.due, d.now)}. It belongs to no project.` : 'It belongs to no project.',
-        props: [{ k: 'Status', v: 'Open', status: 'open', ink: this.taskInk() },
-          { k: 'Due', v: r.late || (r.due ? B.dayKeyWord(r.due, d.now) : 'No day'), empty: !r.due && !r.late, late: !!r.late, num: true }, { k: 'Project', v: 'Set project', empty: true }],
-        actions: this.taskActions(r) };
-    }
-    if (r.kind === 'highlight' || r.kind === 'goal' || r.kind === 'task') {
-      const kindLine = r.kind === 'highlight' ? 'Task · Today\'s Highlight' : r.kind === 'goal' ? 'Task · Weekly Goal' : 'Task · Today';
-      const props = [{ k: 'Status', v: r.done ? 'Done' : 'Open', status: r.done ? 'done' : 'open', ink: r.done ? null : this.taskInk() }];
-      props.push(r.project ? { k: 'For', v: host.nameOf(r.project), type: host.typeOfPath(r.project) || S.T.project, path: r.project } : { k: 'For', v: 'Set project', empty: true });
-      if (r.meta && r.meta[0]) props.push({ k: 'When', v: r.meta[0].replace(/^Weekly Goal · |^Highlight · /, ''), num: true });
-      return { id: r.id, type: S.T.task, path: r.path, title: r.title, label, kindLine,
-        why: r.kind === 'highlight' ? 'The Weekly Goal you planned on today: the one thing that makes today a good day.' : r.kind === 'goal' ? 'One of this week\'s Weekly Goals, not done yet.' : '',
-        props, actions: this.taskActions(r) };
-    }
+    if (r.kind === 'overdue' || r.kind === 'highlight' || r.kind === 'goal' || r.kind === 'task') return this.taskSubject(r, label);
     if (r.kind === 'choose-highlight') {
       const acts = [];
       if (this.plugin.hasPlanner && this.plugin.hasPlanner() && host.hasCommand('icor-for-life-planner:set-today-highlight')) acts.push({ label: 'Choose today\'s Highlight', icon: 'star', key: '↵', short: 'choose', run: () => host.runPlanner('set-today-highlight') });
@@ -250,12 +241,68 @@ class TodayPanel {
     return { id: r.id, icon: 'inbox', title: r.title, label, kindLine: 'Inbox', why: 'Everything the Inbox lists: files waiting in your Inbox, lines of your daily notes not carried on yet, and sources not read.', props, actions: acts };
   }
 
-  taskActions(r) {
+  /* A task row in Context (3.0.2, Tom on 9 Dec: "I cannot change anything, like picking a project or changing the due
+     date or status"): Status, Planned (or When), Due and Project, each changed with ICOR Planner's own picker
+     (api.editTask) when the Planner lets it; with no Planner, or one too old to ask, the values only, never an offer
+     that does nothing. The values come from the Planner when it answers (api.task), else from the row. */
+  taskSubject(r, label) {
+    const d = this.data;
     const host = this.host;
-    const acts = [{ label: 'Open the task', icon: 'file-text', key: '↵', short: 'open', run: () => host.openNote(r.path) }];
-    if (this.plugin.hasPlanner && this.plugin.hasPlanner() && host.hasCommand('icor-for-life-planner:open-today')) acts.push({ label: 'Plan it on the board', icon: 'calendar', key: 'P', short: 'plan', run: () => host.runPlanner('open-today') });
+    const t = this.plugin.plannerTask ? this.plugin.plannerTask(r.path) : null;
+    const ed = (t && t.editable) || {};
+    const done = t ? !!t.done : !!r.done;
+    const due = t ? t.due : (r.kind === 'overdue' ? ('dueDay' in r ? r.dueDay : r.due) || null : null);
+    const planned = t ? t.plannedDay : (r.kind === 'overdue' ? r.plannedDay : null);
+    const project = t ? (t.linkedNote || null) : (r.project || null);
+    const overdue = r.kind === 'overdue';
+    const kindLine = r.kind === 'highlight' ? 'Task · Today\'s Highlight' : r.kind === 'goal' ? 'Task · Weekly Goal' : overdue ? 'Task · Overdue' : 'Task · Today';
+    const props = [{ k: 'Status', v: done ? 'Done' : 'Open', status: done ? 'done' : 'open', ink: done ? null : this.taskInk(), action: ed.status ? 'status' : undefined }];
+    if (overdue) {
+      if (planned) props.push({ k: 'Planned', v: B.lateText(planned, d.now, { done }) || cap(B.dayKeyWord(planned, d.now)), late: !!B.lateText(planned, d.now, { done }), num: true, action: ed.plan ? 'plan' : undefined });
+    } else if (r.meta && r.meta[0]) props.push({ k: 'When', v: cap(r.meta[0].replace(/^Weekly Goal · |^Highlight · /, '')), num: true, action: ed.plan ? 'plan' : undefined });
+    if (due || overdue || ed.due) {
+      props.push(due
+        ? { k: 'Due', v: B.lateText(due, d.now, { done }) || cap(B.dayKeyWord(due, d.now)), late: !!B.lateText(due, d.now, { done }), num: true, action: ed.due ? 'due' : undefined }
+        : { k: 'Due', v: ed.due ? 'Set due date' : 'No due date', empty: true, num: true, action: ed.due ? 'due' : undefined });
+    }
+    /* the linked note's kind names the row, as the Planner's task page does: Project, Habit, else "Linked to" (a task
+       linked to a Key Element or a person is still "not in a project"); Your day keeps its "For" */
+    const ptype = project ? host.typeOfPath(project) : null;
+    const isPart = !!project && (ptype === S.T.project || ptype === 'habit');
+    const pk = !overdue ? 'For' : !project || ptype === S.T.project ? 'Project' : ptype === 'habit' ? 'Habit' : 'Linked to';
+    props.push(project
+      ? { k: pk, v: host.nameOf(project), type: ptype || S.T.project, path: project, action: ed.link ? 'link' : undefined }
+      : { k: pk, v: ed.link ? 'Set project' : 'No project', empty: true, action: ed.link ? 'link' : undefined });
+    const why = overdue
+      ? (due && B.lateText(due, d.now, { done }) ? `Was due ${B.dayKeyWord(due, d.now)}.` : planned ? `Planned ${B.dayKeyWord(planned, d.now)} and not done.` : 'Late and not done.') + (isPart ? '' : ' It belongs to no project.')
+      : r.kind === 'highlight' ? 'The Weekly Goal you planned on today: the one thing that makes today a good day.' : r.kind === 'goal' ? 'One of this week\'s Weekly Goals, not done yet.' : '';
+    return { id: r.id, type: S.T.task, path: r.path, title: r.title, label, kindLine, why, props,
+      actions: this.taskActions(Object.assign({}, r, { project }), props, ed) };
+  }
+
+  /* A task's actions: its property pickers (each on its property, `prop`, so the Do list never says it twice), then
+     Open ↵, Open the board P, Open its project O. A picker opens beside its property row in Context, or beside the
+     selected row on Home (the view's keys D and L, and the row's menu). */
+  taskActions(r, props = [], ed = {}) {
+    const host = this.host;
+    const acts = [];
+    const at = (el) => el || this.rowElOf(r.id);
+    const edit = (field) => (el) => this.plugin.editTask(r.path, field, at(el));
+    const onProp = (field) => (props.find((p) => p.action === field) || {}).k;
+    if (ed.status) acts.push({ id: 'status', label: 'Change the status', icon: 'circle-check', short: 'status', prop: onProp('status'), run: edit('status') });
+    if (ed.plan && onProp('plan')) acts.push({ id: 'plan', label: 'Plan it on a day', icon: 'calendar-check', short: 'plan', prop: onProp('plan'), run: edit('plan') });
+    if (ed.due && onProp('due')) acts.push({ id: 'due', label: 'Set the due date', icon: 'calendar-clock', key: 'D', short: 'due date', prop: onProp('due'), run: edit('due') });
+    if (ed.link) acts.push({ id: 'link', label: r.project ? 'Change the project' : 'Set project', icon: 'folder', key: 'L', short: 'project', prop: onProp('link'), run: edit('link') });
+    acts.push({ label: 'Open the task', icon: 'file-text', key: '↵', short: 'open', run: () => host.openNote(r.path) });
+    if (this.plugin.hasPlanner && this.plugin.hasPlanner() && host.hasCommand('icor-for-life-planner:open-today')) acts.push({ label: 'Open the board', icon: 'calendar', key: 'P', short: 'board', run: () => host.runPlanner('open-today') });
     if (r.project) acts.push({ label: `Open ${host.nameOf(r.project)}`, icon: 'folder-kanban', key: 'O', short: 'project', run: () => host.openNote(r.project) });
     return acts;
+  }
+
+  /* The row of an id on Home, for a picker opened from the view's keys (3.0.2). */
+  rowElOf(id) {
+    const it = (this.host.items || []).find((x) => x.id === id);
+    return it && it.el && it.el.isConnected ? it.el : null;
   }
 
   /* Link a goal: the project note with ICOR Objects' Connections panel, where Goal reads "Set goal". */

@@ -143,8 +143,10 @@ function handRow(parent, cls, id, keys) {
 function drawSubject(tree, sub, host, o = {}) {
   const doc = tree.ownerDocument;
   const keysOf = {};
+  /* 3.0.2: a picker on a property (Status, Due, Project …) opens beside that property's row, from its key too */
+  const propRows = {};
   /* in Context, T opens the field here (the view's own T brings Context to the front first) */
-  const runOf = (a) => (a.id === 'next' && o.onAddStart ? () => o.onAddStart(sub) : () => a.run());
+  const runOf = (a) => (a.id === 'next' && o.onAddStart ? () => o.onAddStart(sub) : () => a.run(a.prop ? propRows[a.id] || null : undefined));
   for (const a of sub.actions || []) { const l = letterOf(a); if (l && !keysOf[l]) keysOf[l] = runOf(a); }
 
   const head = mk(tree, 'div', 'ifocus-cx-head');
@@ -162,12 +164,16 @@ function drawSubject(tree, sub, host, o = {}) {
     for (const p of sub.props) {
       const act = propAction(sub, p);
       const row = act
-        ? handRow(props, 'ik-prop ifocus-cx-prop is-action', `prop:${p.k}`, Object.assign({}, keysOf, { enter: () => act.run() }))
+        ? handRow(props, 'ik-prop ifocus-cx-prop is-action', `prop:${p.k}`, Object.assign({}, keysOf, { enter: () => act.run(propRows[act.id] || null) }))
         : mk(props, 'div', 'ik-prop ifocus-cx-prop');
       if (!act) row.setAttribute('role', 'listitem');
       if (act) {
-        row.dataset.hints = act.key ? `↵:${act.short || 'set'};${act.key}:${act.short || 'set'};esc:back` : `↵:${act.short || 'set'};esc:back`;
-        row.addEventListener('click', () => act.run());
+        propRows[act.id] = row;
+        /* 3.0.2: the key sits on the row already (its cap), so the foot says the action once: "↵ due date · esc back" */
+        row.dataset.hints = `↵:${act.short || 'set'};esc:back`;
+        row.addEventListener('click', () => act.run(row));
+        /* 3.0.2: says it can be changed (a screen reader hears "Due, Overdue · Sat, button") */
+        row.setAttribute('aria-roledescription', 'button');
       }
       mk(row, 'span', 'ik-prop__k', p.k);
       const v = mk(row, 'span', 'ik-prop__v' + (p.empty ? ' is-empty' : '') + (p.num ? ' is-num' : '') + (p.late ? ' is-late' : ''));
@@ -298,6 +304,15 @@ function addField(list, sub, a, keysOf, o) {
   return input;
 }
 
+/* The property row of Context for a picker opened by its key (3.0.2), or null. */
+function propRowIn(k) {
+  const doc = globalThis.document;
+  if (!doc || !doc.querySelector) return null;
+  const want = `prop:${k}`;
+  for (const r of doc.querySelectorAll('.icor-context [data-row-id]')) { if (r.dataset.rowId === want) return r; }
+  return null;
+}
+
 /* ---- the plugin's side ---- */
 
 class FocusContext {
@@ -365,6 +380,7 @@ class FocusContext {
     const a = sub ? (sub.actions || []).find((x) => letterOf(x) === k) : null;
     if (!a) return false;
     if (a.id === 'next') this.startAdd(v, sub, true);
+    else if (a.prop) a.run(propRowIn(a.prop));
     else a.run();
     return true;
   }
