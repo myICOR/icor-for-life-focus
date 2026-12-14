@@ -350,6 +350,10 @@
 .ifocus-root button.ifocus-more { appearance: unset; box-sizing: unset; margin: unset; border: unset; corner-shape: unset; background: unset; box-shadow: unset; outline: unset; font: unset; text-decoration: unset; -webkit-app-region: unset; flex: unset; gap: unset; justify-content: unset; letter-spacing: unset; min-width: unset; opacity: unset; outline-offset: unset; position: unset; text-align: unset; text-rendering: unset; text-shadow: unset; text-transform: unset; touch-action: unset; transition: unset; user-select: unset; white-space: unset; width: unset; word-spacing: unset; display: flex; align-items: center; height: 30px; padding: 0 10px; color: var(--if-text-3); font-size: var(--ik-t-meta, 12px); cursor: var(--cursor, pointer); border-radius: var(--ik-r-chip, 6px); }
 .ifocus-root button.ifocus-more:hover { color: var(--if-text); background: var(--if-fill); }
 /* 2.13.0: "9 more" starts where the rows' words do, in text-2 (text-3 is for glyphs: too faint for words on paper) */
+.ifocus-root .ifocus-daily-context { padding-inline-start: 42px; color: var(--if-text-2); font-size: var(--ik-t-meta, 12px); }
+.ifocus-root .ifocus-daily-context summary { padding-block: 6px; cursor: var(--cursor, pointer); }
+.ifocus-root .ifocus-daily-context strong { display: block; padding: 6px 10px; }
+.ifocus-root .ifocus-daily-context button.ifocus-more { max-width: 100%; height: auto; min-height: 30px; text-align: start; white-space: normal; overflow-wrap: anywhere; color: var(--if-text-2); }
 .ifocus-root .ifocus-sec > button.ifocus-more { padding-left: 58px; color: var(--if-text-2); }
 
 /* 2.8.0: the Inbox view (Today's rows; a folder's sub-folder is a quiet sub-head, an empty group an invitation in the rows' column) */
@@ -2036,3 +2040,5 @@ body.is-mobile .ik-seg.ik-seg, body.is-mobile .ik-seg.ik-seg.ik-seg--sm { --ik-s
 .ifocus-side-topic.ifocus-side-topic { display: inline; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; color: inherit; cursor: pointer; }
 .ifocus-side-topic:hover { color: var(--ik-text, var(--text-normal)); border-bottom: 1px solid var(--ik-border-2, var(--background-modifier-border-focus)); }
 /* ICOR Focus daily side: END */
+
+.ifocus-root button.ifocus-help, .ifocus-root button.ifocus-legend-item, .ifocus-root button.ifocus-wholine-item { min-width: 24px; min-height: 24px; }

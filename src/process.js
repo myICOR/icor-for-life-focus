@@ -29,7 +29,7 @@ const SKIP_KEEP_DAYS = 120;
 const CARRY_TAGS = ['task', 'speedy', 'note', 'journal', 'idea', 'project', 'goal', 'habit', 'topic', 'person', 'company', 'source', 'document', 'video', 'meeting', 'outline', 'draft'];
 
 const LIST_MARK = /^(\s*)((?:[-*+]|\d+[.)])\s+)?(\[([ xX\-/])\]\s+)?/;
-const CARRIED_MARK = /→\s*!?\[\[[^\]]+\]\]\s*$/;
+const CARRIED_MARK = /[→↗]\s*!?\[\[[^\]]+\]\]\s*$/;
 const EMBED_END = /\S\s+!\[\[[^\]]+\]\]\s*$/;
 const ONLY_LINK = /^!?\[\[[^\]]+\]\]$/;
 const END_TAG = /(?:^|\s)#([\p{L}\p{N}_/-]+)\s*$/u;
@@ -71,7 +71,8 @@ function isCarried(raw, tags, madeFrom) {
   const body = String(raw || '').replace(LIST_MARK, '').trim();
   if (ONLY_LINK.test(body)) return true;
   const t = END_TAG.exec(body);
-  if (t && (tags || carryTagsOf(null)).has(t[1].toLowerCase())) return true;
+  // The schema includes a review note type. A literal #review is still a follow-up until resolved.
+  if (t && t[1].toLowerCase() !== 'review' && (tags || carryTagsOf(null)).has(t[1].toLowerCase())) return true;
   if (typeof madeFrom === 'function') {
     for (const target of linkTargetsOf(body)) { try { if (madeFrom(target)) return true; } catch (e) { /* unknown: open */ } }
   }
@@ -105,7 +106,7 @@ function openLines(text, tags, madeFrom) {
     const indent = raw.length - raw.replace(/^\s+/, '').length;
     if (carriedIndent >= 0) { if (indent > carriedIndent) continue; carriedIndent = -1; }
     if (/^#{1,6}\s/.test(line) || /^(-{3,}|\*{3,}|_{3,})$/.test(line) || /^\|/.test(line) || /^<!--/.test(line)) continue;
-    if (isCarried(raw, tagSet, madeFrom)) { carriedIndent = indent; continue; }
+    if (isCarried(raw, tagSet, needsReview(raw) ? null : madeFrom)) { if (!/↗\s*\[\[[^\]]+\]\]\s*$/.test(line)) carriedIndent = indent; continue; }
     const words = wordsOf(raw);
     if (!words || ONLY_LINK.test(raw.replace(LIST_MARK, '').trim())) continue;
     out.push({ line: i, text: line, words });
@@ -157,7 +158,13 @@ function dayBefore(date) { return D.addDaysKey(date, -1); }
  *   skipped: the Nothing-to-do marks
  *   madeFrom: (day) => (target) => whether that link's note was made from that day's note (2.14.2), or null
  * → { day, lines, earlier: [{ day, line, text, words }], earlierCount }. Lines of today or later are never listed. */
-function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earlierDays = EARLIER_DAYS }) {
+// Keep the raw line intact for navigation and undo.
+function needsReview(raw) {
+  return /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+\S/.test(raw) || /(?:^|\s)#review\s*$/i.test(raw);
+}
+
+function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earlierDays = EARLIER_DAYS, flaggedOnly = false }) {
+  const context = [];
   const day = dayBefore(date);
   const read = (d) => {
     if (d >= today) return [];
@@ -165,10 +172,15 @@ function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earli
     if (text == null) return [];
     return openLines(text, tags, typeof madeFrom === 'function' ? madeFrom(d) : null).filter((l) => !isSkipped(skipped, d, l.text)).map((l) => Object.assign({ day: d }, l));
   };
-  const lines = read(day);
+  const select = (d) => read(d).filter((line) => {
+    if (!flaggedOnly || needsReview(line.text)) return true;
+    context.push(line);
+    return false;
+  });
+  const lines = select(day);
   const earlier = [];
-  for (let n = 1; n <= earlierDays; n++) earlier.push(...read(D.addDaysKey(day, -n)));
-  return { day, lines, earlier, earlierCount: earlier.length };
+  for (let n = 1; n <= earlierDays; n++) earlier.push(...select(D.addDaysKey(day, -n)));
+  return { day, lines, earlier, earlierCount: earlier.length, ...(flaggedOnly ? { context } : {}) };
 }
 
 /* What the section says about itself: the count that asks for a decision ("3 to process"), or nothing. */

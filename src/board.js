@@ -301,28 +301,17 @@ function rangeWords(range, span) {
   return `the last ${range} days`;
 }
 
-/* The Map's status line (spec: "Career took about half of your week. ● Health got none."): the busiest area in
- * words (or, when `notLinked`, the share with no Key Element, is half or more: "Most of your week wasn't linked to
- * your life map. Investments led what was."), then the first area that got nothing, which wears the view's one marker dot. `areas` as areaShares gives
- * them, with `name`; `zero` the names of areas with no attention. Returns { lead, none } (none may be null). Pure. */
+/* The map estimates activity, never hours or progress. */
 function mapStatus(areas, zero, range, who, notLinked = 0, days = null) {
   const top = (areas || []).find((a) => a.share > 0);
   const prefix = who === 'together' ? 'With AI, ' : who === 'ai' ? 'For the AI alone, ' : who === 'me' ? 'On your own, ' : '';
   const span = rangeWords(range, days);
+  const scope = span.charAt(0).toUpperCase() + span.slice(1);
   let lead;
-  if (!top && notLinked > 0) lead = `None of ${span} was linked to your life map.`;
+  if (!top && notLinked > 0) lead = `${scope} · No recorded activity linked to your life map.`;
   else if (!top) lead = days ? `Nothing ${days.when}.` : range === 0 ? 'Nothing today yet.' : `Nothing in ${range} days.`;
-  /* most of the attention went to notes with no Key Element: say that first, then who led the rest (Forge, 5 Dec) */
-  else if (notLinked >= 0.5) {
-    lead = `Most of ${span} wasn't linked to your life map. ${top.name} led what was.`;
-    if (prefix) lead = prefix + lead.charAt(0).toLowerCase() + lead.slice(1);
-  } else {
-    const how = top.share >= 0.6 ? 'took most of' : top.share >= 0.4 ? 'took about half of' : top.share >= 0.25 ? 'took a quarter of' : 'led';
-    lead = how === 'led'
-      ? `${top.name} led ${span}, spread across ${areas.filter((a) => a.share > 0).length} areas.`
-      : `${top.name} ${how} ${span}.`;
-    if (prefix) lead = prefix + lead.charAt(0).toLowerCase() + lead.slice(1);
-  }
+  else if (notLinked >= 0.5) lead = `${scope} · ${prefix}${pct(notLinked)} of recorded activity was unlinked. ${top.name} led the rest.`;
+  else lead = `${scope} · ${prefix}${top.name} accounted for ${pct(top.share)} of recorded activity.`;
   const none = (zero || []).length ? zero[0] : null;
   return { lead, none, more: Math.max(0, (zero || []).length - 1) };
 }

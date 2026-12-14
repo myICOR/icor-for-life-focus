@@ -2,6 +2,10 @@
 
 All notable changes to ICOR Focus. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-14
+
+- Create linked tasks, notes and sources from Inbox. See waiting files and unread sources separately, and look back another 30 days when needed. Fresh setups count open checkboxes and explicit review flags as follow-ups. Existing review choices are preserved.
+
 ## [3.0.3] - 2026-12-09
 
 - **Delete from the Inbox.** Every file waiting in the Inbox (a note, a canvas, a PDF, a handwritten page) has Delete, key D: it goes to the vault's own trash folder at once, and Undo in the notice puts it back. For what was made by accident.

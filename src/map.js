@@ -420,7 +420,7 @@ class MapPanel {
     if (named.length + (shares.none.nodes.length ? 1 : 0) > 1) {
       const bar = root.createDiv('ifocus-share');
       bar.setAttr('role', 'img');
-      UI.srName(bar, 'Share of attention by area: ' + named.map((a) => `${a.name} ${B.pct(a.share)}`).join(', '));
+      UI.srName(bar, 'Share of recorded activity by area: ' + named.map((a) => `${a.name} ${B.pct(a.share)}`).join(', '));
       const segs = named.filter((a) => a.share > 0).map((a) => ({ share: a.share }));
       if (shares.none.share > 0) segs.push({ share: shares.none.share, none: true });
       segs.forEach((s, i) => {

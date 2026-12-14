@@ -31,7 +31,7 @@ const METHODS = {
      while it stays the same */
   planner: ['today', 'week', 'projects', 'projectTasks', 'events', 'habit', 'setTask', 'open', 'addTask', 'generation', 'task', 'editTask'],
   journal: ['entries', 'streak', 'newEntry', 'open'],
-  objects: ['typeColor', 'typeOf', 'schema'],
+  objects: ['createObject', 'typeColor', 'typeOf', 'schema'],
   chat: ['openWith', 'isReady', 'capabilities'],
   canvases: ['canvasesFor', 'canvasesOfProject'],
   connect: ['journey', 'open'],
