@@ -61,7 +61,7 @@ groups, most urgent first; a group with nothing in it is not shown.
 
 The life board: where your attention went, by area of your life.
 
-- **One line says it**: "Company took about half of your week. ● Health got
+- **One line says it**: "Your week · Company accounted for 48% of recorded activity. ● Health got
   none." The small dot is the view's one orange mark.
 - **The share bar** splits the attention by Key Element in tones of grey, with
   a legend ("Company 48% · Family 22% · … · Health 0"); an item in two areas

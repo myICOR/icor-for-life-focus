@@ -222,6 +222,32 @@ class IcorFocusPlugin extends Plugin {
     this.api = Object.freeze({
       version: (this.manifest && this.manifest.version) || '2',
       open: (view, savedView) => this.openFocus(view, savedView),
+      captureFocus: () => {
+        const quarter = this.side?.quarterHead?.(D.todayKey()) || {};
+        const areas = this.live?.filesOf(this.schema, S.T.keyElement) || [];
+        const excluded = this.excluded();
+        return {
+          topics: quarter.topics || [],
+          goals: (quarter.goals || []).map(({ name, path }) => ({ name, path })),
+          areas: areas.filter((f) => !excluded || !excluded(f.path)).map((f) => ({ name: f.basename, path: f.path })),
+        };
+      },
+      inboxSelection: () => {
+        const view = this.app.workspace.activeLeaf?.view;
+        if (view?.getViewType?.() !== VIEW_TYPE_INBOX) return null;
+        const item = view.currentSubject();
+        if (!item) return null;
+        const allowed = ['open', 'file', 'process', 'carry-task', 'carry-note', 'carry-source', 'queue'];
+        return { title: item.title, actions: item.actions.filter((a) => allowed.includes(a.id)).map((a) => ({
+          label: a.label, id: a.id, run: () => {
+            if (view !== this.app.workspace.activeLeaf?.view || view.currentSubject()?.id !== item.id) {
+              new Notice('The selection changed. Choose the item again.');
+              return;
+            }
+            return a.run();
+          },
+        })) };
+      },
       attention: () => (this.lastPayload ? JSON.parse(JSON.stringify(this.lastPayload)) : null),
       views: () => this.views.map((v) => ({ id: v.id, name: v.name, pinned: v.pinned, filters: Object.assign({}, v.filters) })),
       /* 2.5.1 (ICOR-67): Home and the Inbox in ICOR Interface's App navigation (src/nav.js) */
@@ -954,18 +980,18 @@ class IcorFocusPlugin extends Plugin {
     const byDay = this.dailyFilesByDay();
     const texts = new Map();
     const yesterday = P.dayBefore(today);
-    for (let n = 0; n <= P.EARLIER_DAYS; n++) {
+    for (let n = 0; n <= (this.historyDays || P.EARLIER_DAYS); n++) {
       const d = D.addDaysKey(yesterday, -n);
       const f = byDay.get(d);
       if (f) { try { texts.set(d, await this.readText(f)); } catch (err) { /* unreadable */ } }
     }
-    const plan = P.processPlan({ date: today, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped: this.settings.processSkipped || {},
-      tags: P.carryTagsOf(this.schema || null), madeFrom: (d) => (byDay.get(d) ? this.madeFromOf(byDay.get(d)) : null) });
+    const plan = P.processPlan({ flaggedOnly: !!this.settings.flaggedOnly && !this.showLegacyTags, date: today, today, earlierDays: this.historyDays || P.EARLIER_DAYS, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped: this.settings.processSkipped || {},
+      tags: this.showLegacyTags ? new Set([...P.carryTagsOf(this.schema || null)].filter((t) => !['task', 'note', 'source'].includes(t))) : P.carryTagsOf(this.schema || null), madeFrom: (d) => (byDay.get(d) ? this.madeFromOf(byDay.get(d)) : null) });
     const sources = this.unreadSources(now);
     /* 2.16.0 (review): every daily note of some days, two of one day included (Today's row hands them all to the AI) */
     const folder = this.dailyFolder ? this.dailyFolder() : null;
     const dailyInRange = this.live ? (from, to) => this.live.dailyBetween(from, to, folder) : null;
-    return { inbox: e.inbox, groups: g.groups, waitingCount: g.waitingCount, setAsideCount: g.setAsideCount, lines: plan.lines.concat(plan.earlier), dailyFiles: byDay, dailyInRange, sources };
+    return { inbox: e.inbox, groups: g.groups, waitingCount: g.waitingCount, setAsideCount: g.setAsideCount, lines: plan.lines.concat(plan.earlier), context: plan.context || [], dailyFiles: byDay, dailyInRange, sources };
   }
 
   /* 2.14.1's name for inboxPage. */
@@ -1054,34 +1080,107 @@ class IcorFocusPlugin extends Plugin {
     this.refreshViews(true);
   }
 
-  /* A daily line carried on from the Inbox (2.9.0): ` #<tag>` at the end of the line, only when the line is still the
-     one Focus read (else nothing is written and false comes back). The person's words are never changed. */
-  async carryLine(path, line, text, tag) {
-    const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    if (!f || typeof this.app.vault.process !== 'function' || !/^[a-z-]+$/.test(tag)) return false;
-    let ok = false;
-    await this.app.vault.process(f, (data) => {
-      const lines = data.split('\n');
-      if (lines[line] !== text) return data;
-      lines[line] = `${text.replace(/\s+$/, '')} #${tag}`;
-      ok = true;
-      return lines.join('\n');
-    });
-    if (ok) { this.refreshViews(true); if (this.side) this.side.refresh(); }
-    return ok;
+  // The pending link belongs to this vault on this device. Store the destination
+  // and a digest of the original line, never a second copy of the capture.
+  async pendingKey(key) {
+    if (!this.app.saveLocalStorage || !this.app.loadLocalStorage || !globalThis.crypto?.subtle) return null;
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return 'icor-focus-pending-' + Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
   }
 
-  async uncarryLine(path, line, text, tag) {
-    const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    if (!f || typeof this.app.vault.process !== 'function') return false;
-    await this.app.vault.process(f, (data) => {
-      const lines = data.split('\n');
-      if (lines[line] === `${text.replace(/\s+$/, '')} #${tag}`) lines[line] = text;
-      return lines.join('\n');
-    });
-    this.refreshViews(true);
-    if (this.side) this.side.refresh();
-    return true;
+  rememberLink(key, record) {
+    if (!key) return;
+    try { this.app.saveLocalStorage(key, record); }
+    catch (e) { if (record) new Notice('Keep this tab open until the link is saved. Retry information could not be stored.'); }
+  }
+
+  async carryLine(path, line, text, tag) {
+    const { vault } = this.app;
+    const file = path && vault.getAbstractFileByPath(path);
+    if (!file || !['task', 'note', 'source'].includes(tag)) return;
+    if (!this.carries) this.carries = new Map();
+    const key = JSON.stringify([path, line, text]);
+    const state = this.carries.get(key) || {};
+    if (state.busy) return;
+    state.busy = true;
+    this.carries.set(key, state);
+    let linked = false;
+    let pending = null;
+    try {
+      pending = await this.pendingKey(key);
+      const record = pending ? this.app.loadLocalStorage(pending) : null;
+      if (!state.path && record?.path && typeof record.path === 'string') {
+        state.path = record.path;
+        state.tag = record.tag;
+      }
+      if (state.path && state.tag !== tag) {
+        new Notice('This line already has a saved ' + state.tag + '. Finish linking it first.');
+        return;
+      }
+      const match = (raw) => raw != null && raw.trim() === text;
+      const raw = (await vault.read(file)).split('\n')[line];
+      if (!match(raw)) { new Notice('This line moved or changed. Open the original before continuing.'); return; }
+      if (!state.path) {
+        const task = tag === 'task';
+        const api = Suite.apiOf(this.app, task ? 'planner' : 'objects', this.without);
+        if (!api || !(task ? api.addTask : api.createObject)) {
+          new Notice(task ? 'Enable ICOR Planner to create a task.' : 'Enable ICOR Objects to file this line.');
+          return;
+        }
+        const title = P.wordsOf(raw).replace(/\s+#(?:task|note|source)$/i, '');
+        if (task) {
+          const result = await api.addTask({ title, linkedNote: path });
+          state.path = result && result.path;
+        } else {
+          state.path = await api.createObject(tag, { title: title.slice(0, 100), body: raw.trimEnd(), links: { from: [path] } });
+        }
+        if (!state.path) throw new Error('No destination');
+        state.tag = tag;
+        this.rememberLink(pending, { path: state.path, tag });
+      }
+      const target = vault.getAbstractFileByPath(state.path);
+      if (!target || target === file) throw new Error('Destination unavailable');
+      const name = this.app.metadataCache.fileToLinktext(target, path, true);
+      if (!name || /[\[\]\n\r|#^]/.test(name)) throw new Error('Unsafe link');
+      await vault.process(file, (data) => {
+        const lines = data.split('\n');
+        if (lines[line] !== raw || vault.getAbstractFileByPath(state.path) !== target) return data;
+        lines[line] = raw.replace(/\r?$/, (end) => ' ↗ [[' + name + ']]' + end);
+        linked = true;
+        return lines.join('\n');
+      });
+    } catch (e) {
+      linked = false;
+      if (!state.path) new Notice('Could not confirm a save. Check the destination before trying again.');
+    } finally {
+      state.busy = false;
+      if (linked) this.rememberLink(pending, null);
+      if (linked || !state.path) this.carries.delete(key);
+      if (state.path) {
+        const fragment = createFragment();
+        fragment.append(linked ? 'Linked. ' : 'Saved without a link. Check the original line. ');
+        const button = fragment.createEl('button', { text: 'Open ' + state.path.split('/').pop().replace(/\.md$/, '') });
+        const message = new Notice(fragment, linked ? 8000 : 0);
+        button.addEventListener('click', () => {
+          if (vault.getAbstractFileByPath(state.path)) this.app.workspace.openLinkText(state.path, path, true);
+          else new Notice('The saved destination has moved or been deleted.');
+        });
+        if (!linked) {
+          const retry = button.parentElement?.createEl('button', { text: 'Retry link' });
+          retry?.addEventListener('click', () => { message.hide(); this.carryLine(path, line, text, state.tag); });
+          const dismiss = button.parentElement?.createEl('button', { text: 'Forget pending link' });
+          dismiss?.addEventListener('click', () => {
+            this.rememberLink(pending, null);
+            this.carries.delete(key);
+            message.hide();
+            new Notice('The destination still exists. Check it before creating another.');
+          });
+        }
+      }
+      this.inboxMoved();
+      this.refreshViews(true);
+      if (this.side) this.side.refresh();
+    }
   }
 
   /* Whether ICOR Planner can add a task for Focus (its api.addTask, 1.1.0 on). */
@@ -1182,7 +1281,8 @@ class IcorFocusPlugin extends Plugin {
 
   async loadSettings() {
     const saved = (await this.loadData()) || {};
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    // Existing installations keep their queue until the owner opts in.
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, { flaggedOnly: !Object.keys(saved).length }, saved);
     if (!this.settings.opens) this.settings.opens = {};
     /* 1.x kept the range and "My Life + contacts" on their own */
     if (!saved.filters) {

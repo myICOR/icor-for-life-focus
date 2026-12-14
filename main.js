@@ -7846,28 +7846,17 @@ function rangeWords(range, span) {
   return `the last ${range} days`;
 }
 
-/* The Map's status line (spec: "Career took about half of your week. ● Health got none."): the busiest area in
- * words (or, when `notLinked`, the share with no Key Element, is half or more: "Most of your week wasn't linked to
- * your life map. Investments led what was."), then the first area that got nothing, which wears the view's one marker dot. `areas` as areaShares gives
- * them, with `name`; `zero` the names of areas with no attention. Returns { lead, none } (none may be null). Pure. */
+/* The map estimates activity, never hours or progress. */
 function mapStatus(areas, zero, range, who, notLinked = 0, days = null) {
   const top = (areas || []).find((a) => a.share > 0);
   const prefix = who === 'together' ? 'With AI, ' : who === 'ai' ? 'For the AI alone, ' : who === 'me' ? 'On your own, ' : '';
   const span = rangeWords(range, days);
+  const scope = span.charAt(0).toUpperCase() + span.slice(1);
   let lead;
-  if (!top && notLinked > 0) lead = `None of ${span} was linked to your life map.`;
+  if (!top && notLinked > 0) lead = `${scope} · No recorded activity linked to your life map.`;
   else if (!top) lead = days ? `Nothing ${days.when}.` : range === 0 ? 'Nothing today yet.' : `Nothing in ${range} days.`;
-  /* most of the attention went to notes with no Key Element: say that first, then who led the rest (Forge, 5 Dec) */
-  else if (notLinked >= 0.5) {
-    lead = `Most of ${span} wasn't linked to your life map. ${top.name} led what was.`;
-    if (prefix) lead = prefix + lead.charAt(0).toLowerCase() + lead.slice(1);
-  } else {
-    const how = top.share >= 0.6 ? 'took most of' : top.share >= 0.4 ? 'took about half of' : top.share >= 0.25 ? 'took a quarter of' : 'led';
-    lead = how === 'led'
-      ? `${top.name} led ${span}, spread across ${areas.filter((a) => a.share > 0).length} areas.`
-      : `${top.name} ${how} ${span}.`;
-    if (prefix) lead = prefix + lead.charAt(0).toLowerCase() + lead.slice(1);
-  }
+  else if (notLinked >= 0.5) lead = `${scope} · ${prefix}${pct(notLinked)} of recorded activity was unlinked. ${top.name} led the rest.`;
+  else lead = `${scope} · ${prefix}${top.name} accounted for ${pct(top.share)} of recorded activity.`;
   const none = (zero || []).length ? zero[0] : null;
   return { lead, none, more: Math.max(0, (zero || []).length - 1) };
 }
@@ -9326,6 +9315,8 @@ class InboxPanel {
     if (!data.inbox) {
       root.createDiv({ cls: 'ifocus-empty-line', text: 'This vault has no Inbox folder. Make a folder called "Inbox" and what lands in it waits here.' });
     }
+    const counts = I.countsOf(data);
+    this.empty(root, counts.files + ' waiting files · ' + counts.lines + ' earlier lines · ' + counts.sources + ' unread sources');
     for (const g of data.groups) this.fileGroup(root, g);
     this.linesGroup(root, data.lines);
     this.sourcesGroup(root, data.sources);
@@ -9436,7 +9427,51 @@ class InboxPanel {
     const wrap = this.section(id);
     const folded = this.head(wrap, id, { title: 'From your daily notes', count: lines.length, icon: 'quote' });
     if (folded) return;
-    if (!lines.length) { this.empty(wrap, 'Every line of your recent daily notes is carried on. Write a thought in today\'s note and it waits here tomorrow.'); return; }
+    const days = (this.plugin.historyDays || P.EARLIER_DAYS) + 1;
+    const flags = !!this.plugin.settings?.flaggedOnly;
+    this.empty(wrap, flags && !this.plugin.showLegacyTags
+      ? 'End a line with #review or leave an unchecked box to see it here from tomorrow. Previous ' + days + ' days.'
+      : 'Reviewing open daily lines from the previous ' + days + ' days.');
+    const mode = wrap.createEl('button', { cls: 'ifocus-more', text: flags ? 'Review all open lines instead' : 'Review only flags and open checkboxes' });
+    mode.addEventListener('click', async () => {
+      mode.disabled = true;
+      this.plugin.settings.flaggedOnly = !flags;
+      try { await this.plugin.saveSettings(); }
+      catch { this.plugin.settings.flaggedOnly = flags; mode.disabled = false; this.empty(wrap, 'Could not save your review preference.'); return; }
+      this.plugin.showLegacyTags = false;
+      this.plugin.inboxMoved();
+      this.plugin.side?.refresh();
+      this.plugin.refreshViews(true);
+    });
+    const context = this.data.context || [];
+    if (context.length) {
+      const group = wrap.createEl('details', { cls: 'ifocus-daily-context' });
+      group.createEl('summary', { text: 'On the day · ' + context.length + ' lines for context' });
+      group.addEventListener('toggle', () => {
+        if (!group.open || group.childElementCount > 1) return;
+        let day = '';
+        for (const l of context) {
+          if (day !== l.day) { day = l.day; group.createEl('strong', { text: P.shortDay(day) }); }
+          const line = group.createEl('button', { cls: 'ifocus-more', text: l.words });
+          line.addEventListener('click', () => this.host.openLine(l));
+        }
+      });
+    }
+    const older = wrap.createEl('button', { cls: 'ifocus-more', text: 'Look back 30 more days' });
+    older.addEventListener('click', () => {
+      older.disabled = true;
+      this.plugin.historyDays = days + 29;
+      this.plugin.inboxMoved();
+      this.plugin.refreshViews(true);
+    });
+    const tagged = wrap.createEl('button', { cls: 'ifocus-more', text: this.plugin.showLegacyTags ? 'Hide older tagged lines' : 'Review older tagged lines' });
+    tagged.addEventListener('click', () => {
+      this.plugin.showLegacyTags = !this.plugin.showLegacyTags;
+      this.plugin.inboxMoved();
+      this.plugin.refreshViews(true);
+    });
+    if (this.plugin.showLegacyTags) this.empty(wrap, 'Older versions could add #task, #note or #source without creating anything. Check for an existing destination before creating one.');
+    if (!lines.length) return;
     const list = this.list(wrap, `From your daily notes, ${lines.length}`);
     const all = this.expanded.has(id);
     const shown = all ? lines : lines.slice(0, I.GROUP_SHOWN);
@@ -9452,15 +9487,12 @@ class InboxPanel {
     if (shown.length < lines.length) this.more(wrap, id, lines.length - shown.length);
   }
 
-  /* 2.9.0 (ICOR-71): Context's "Selected in Inbox" shows the line in the person's words, where it came from, and
-     Carry on: as a task, a note or a source (the line's own tag, #task, #note or #source, added at its end, Undo in
-     the notice; the person's words stay as they are), or open it at its line. */
   lineSubject(l) {
     const host = this.host;
     const file = host.data && host.data.dailyFiles ? host.data.dailyFiles.get(l.day) : null;
     const carry = (tag, label, key, icon) => ({ id: `carry-${tag}`, label, icon, key, short: label.toLowerCase(), run: () => host.carryLine(l, tag) });
-    return { id: `line:${l.day}:${l.text}`, icon: 'quote', quote: true, title: l.words, label: `${l.words}, from ${P.shortDay(l.day)}`, kindLine: `Daily note · ${P.shortDay(l.day)}`,
-      why: 'A line you wrote that was not carried on yet.',
+    return { id: `line:${l.day}:${l.line}:${l.text}`, icon: 'quote', quote: true, title: l.words, label: `${l.words}, from ${P.shortDay(l.day)}`, kindLine: `Daily note · ${P.shortDay(l.day)}`,
+      why: 'Open at line to read the whole thought. Creating a task, note or source adds a link here. Nothing to do hides the line and keeps your words.',
       props: [{ k: 'From', v: file ? file.basename : P.shortDay(l.day) }, { k: 'Written', v: P.shortDay(l.day), num: true }],
       doTitle: 'Carry on',
       actions: [
@@ -9480,7 +9512,8 @@ class InboxPanel {
     const schema = this.plugin.schema || null;
     const folded = this.head(wrap, id, { title: 'Sources to read', count: sources.length, type: S.T.source });
     if (folded) return;
-    if (!sources.length) { this.empty(wrap, 'Nothing in your reading queue. Clip an article or a video and it waits here.'); return; }
+    this.empty(wrap, 'Outer World · Set your Web Clipper template to folder 06 Sources and type source. Mark read when finished, then decide what to use.');
+    if (!sources.length) return;
     const list = this.list(wrap, `Sources to read, ${sources.length}`);
     const all = this.expanded.has(id);
     const shown = all ? sources : sources.slice(0, I.GROUP_SHOWN);
@@ -10801,7 +10834,7 @@ class MapPanel {
     if (named.length + (shares.none.nodes.length ? 1 : 0) > 1) {
       const bar = root.createDiv('ifocus-share');
       bar.setAttr('role', 'img');
-      UI.srName(bar, 'Share of attention by area: ' + named.map((a) => `${a.name} ${B.pct(a.share)}`).join(', '));
+      UI.srName(bar, 'Share of recorded activity by area: ' + named.map((a) => `${a.name} ${B.pct(a.share)}`).join(', '));
       const segs = named.filter((a) => a.share > 0).map((a) => ({ share: a.share }));
       if (shares.none.share > 0) segs.push({ share: shares.none.share, none: true });
       segs.forEach((s, i) => {
@@ -11327,6 +11360,32 @@ class IcorFocusPlugin extends Plugin {
     this.api = Object.freeze({
       version: (this.manifest && this.manifest.version) || '2',
       open: (view, savedView) => this.openFocus(view, savedView),
+      captureFocus: () => {
+        const quarter = this.side?.quarterHead?.(D.todayKey()) || {};
+        const areas = this.live?.filesOf(this.schema, S.T.keyElement) || [];
+        const excluded = this.excluded();
+        return {
+          topics: quarter.topics || [],
+          goals: (quarter.goals || []).map(({ name, path }) => ({ name, path })),
+          areas: areas.filter((f) => !excluded || !excluded(f.path)).map((f) => ({ name: f.basename, path: f.path })),
+        };
+      },
+      inboxSelection: () => {
+        const view = this.app.workspace.activeLeaf?.view;
+        if (view?.getViewType?.() !== VIEW_TYPE_INBOX) return null;
+        const item = view.currentSubject();
+        if (!item) return null;
+        const allowed = ['open', 'file', 'process', 'carry-task', 'carry-note', 'carry-source', 'queue'];
+        return { title: item.title, actions: item.actions.filter((a) => allowed.includes(a.id)).map((a) => ({
+          label: a.label, id: a.id, run: () => {
+            if (view !== this.app.workspace.activeLeaf?.view || view.currentSubject()?.id !== item.id) {
+              new Notice('The selection changed. Choose the item again.');
+              return;
+            }
+            return a.run();
+          },
+        })) };
+      },
       attention: () => (this.lastPayload ? JSON.parse(JSON.stringify(this.lastPayload)) : null),
       views: () => this.views.map((v) => ({ id: v.id, name: v.name, pinned: v.pinned, filters: Object.assign({}, v.filters) })),
       /* 2.5.1 (ICOR-67): Home and the Inbox in ICOR Interface's App navigation (src/nav.js) */
@@ -12059,18 +12118,18 @@ class IcorFocusPlugin extends Plugin {
     const byDay = this.dailyFilesByDay();
     const texts = new Map();
     const yesterday = P.dayBefore(today);
-    for (let n = 0; n <= P.EARLIER_DAYS; n++) {
+    for (let n = 0; n <= (this.historyDays || P.EARLIER_DAYS); n++) {
       const d = D.addDaysKey(yesterday, -n);
       const f = byDay.get(d);
       if (f) { try { texts.set(d, await this.readText(f)); } catch (err) { /* unreadable */ } }
     }
-    const plan = P.processPlan({ date: today, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped: this.settings.processSkipped || {},
-      tags: P.carryTagsOf(this.schema || null), madeFrom: (d) => (byDay.get(d) ? this.madeFromOf(byDay.get(d)) : null) });
+    const plan = P.processPlan({ flaggedOnly: !!this.settings.flaggedOnly && !this.showLegacyTags, date: today, today, earlierDays: this.historyDays || P.EARLIER_DAYS, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped: this.settings.processSkipped || {},
+      tags: this.showLegacyTags ? new Set([...P.carryTagsOf(this.schema || null)].filter((t) => !['task', 'note', 'source'].includes(t))) : P.carryTagsOf(this.schema || null), madeFrom: (d) => (byDay.get(d) ? this.madeFromOf(byDay.get(d)) : null) });
     const sources = this.unreadSources(now);
     /* 2.16.0 (review): every daily note of some days, two of one day included (Today's row hands them all to the AI) */
     const folder = this.dailyFolder ? this.dailyFolder() : null;
     const dailyInRange = this.live ? (from, to) => this.live.dailyBetween(from, to, folder) : null;
-    return { inbox: e.inbox, groups: g.groups, waitingCount: g.waitingCount, setAsideCount: g.setAsideCount, lines: plan.lines.concat(plan.earlier), dailyFiles: byDay, dailyInRange, sources };
+    return { inbox: e.inbox, groups: g.groups, waitingCount: g.waitingCount, setAsideCount: g.setAsideCount, lines: plan.lines.concat(plan.earlier), context: plan.context || [], dailyFiles: byDay, dailyInRange, sources };
   }
 
   /* 2.14.1's name for inboxPage. */
@@ -12159,34 +12218,107 @@ class IcorFocusPlugin extends Plugin {
     this.refreshViews(true);
   }
 
-  /* A daily line carried on from the Inbox (2.9.0): ` #<tag>` at the end of the line, only when the line is still the
-     one Focus read (else nothing is written and false comes back). The person's words are never changed. */
-  async carryLine(path, line, text, tag) {
-    const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    if (!f || typeof this.app.vault.process !== 'function' || !/^[a-z-]+$/.test(tag)) return false;
-    let ok = false;
-    await this.app.vault.process(f, (data) => {
-      const lines = data.split('\n');
-      if (lines[line] !== text) return data;
-      lines[line] = `${text.replace(/\s+$/, '')} #${tag}`;
-      ok = true;
-      return lines.join('\n');
-    });
-    if (ok) { this.refreshViews(true); if (this.side) this.side.refresh(); }
-    return ok;
+  // The pending link belongs to this vault on this device. Store the destination
+  // and a digest of the original line, never a second copy of the capture.
+  async pendingKey(key) {
+    if (!this.app.saveLocalStorage || !this.app.loadLocalStorage || !globalThis.crypto?.subtle) return null;
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+    return 'icor-focus-pending-' + Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('');
   }
 
-  async uncarryLine(path, line, text, tag) {
-    const f = path ? this.app.vault.getAbstractFileByPath(path) : null;
-    if (!f || typeof this.app.vault.process !== 'function') return false;
-    await this.app.vault.process(f, (data) => {
-      const lines = data.split('\n');
-      if (lines[line] === `${text.replace(/\s+$/, '')} #${tag}`) lines[line] = text;
-      return lines.join('\n');
-    });
-    this.refreshViews(true);
-    if (this.side) this.side.refresh();
-    return true;
+  rememberLink(key, record) {
+    if (!key) return;
+    try { this.app.saveLocalStorage(key, record); }
+    catch (e) { if (record) new Notice('Keep this tab open until the link is saved. Retry information could not be stored.'); }
+  }
+
+  async carryLine(path, line, text, tag) {
+    const { vault } = this.app;
+    const file = path && vault.getAbstractFileByPath(path);
+    if (!file || !['task', 'note', 'source'].includes(tag)) return;
+    if (!this.carries) this.carries = new Map();
+    const key = JSON.stringify([path, line, text]);
+    const state = this.carries.get(key) || {};
+    if (state.busy) return;
+    state.busy = true;
+    this.carries.set(key, state);
+    let linked = false;
+    let pending = null;
+    try {
+      pending = await this.pendingKey(key);
+      const record = pending ? this.app.loadLocalStorage(pending) : null;
+      if (!state.path && record?.path && typeof record.path === 'string') {
+        state.path = record.path;
+        state.tag = record.tag;
+      }
+      if (state.path && state.tag !== tag) {
+        new Notice('This line already has a saved ' + state.tag + '. Finish linking it first.');
+        return;
+      }
+      const match = (raw) => raw != null && raw.trim() === text;
+      const raw = (await vault.read(file)).split('\n')[line];
+      if (!match(raw)) { new Notice('This line moved or changed. Open the original before continuing.'); return; }
+      if (!state.path) {
+        const task = tag === 'task';
+        const api = Suite.apiOf(this.app, task ? 'planner' : 'objects', this.without);
+        if (!api || !(task ? api.addTask : api.createObject)) {
+          new Notice(task ? 'Enable ICOR Planner to create a task.' : 'Enable ICOR Objects to file this line.');
+          return;
+        }
+        const title = P.wordsOf(raw).replace(/\s+#(?:task|note|source)$/i, '');
+        if (task) {
+          const result = await api.addTask({ title, linkedNote: path });
+          state.path = result && result.path;
+        } else {
+          state.path = await api.createObject(tag, { title: title.slice(0, 100), body: raw.trimEnd(), links: { from: [path] } });
+        }
+        if (!state.path) throw new Error('No destination');
+        state.tag = tag;
+        this.rememberLink(pending, { path: state.path, tag });
+      }
+      const target = vault.getAbstractFileByPath(state.path);
+      if (!target || target === file) throw new Error('Destination unavailable');
+      const name = this.app.metadataCache.fileToLinktext(target, path, true);
+      if (!name || /[\[\]\n\r|#^]/.test(name)) throw new Error('Unsafe link');
+      await vault.process(file, (data) => {
+        const lines = data.split('\n');
+        if (lines[line] !== raw || vault.getAbstractFileByPath(state.path) !== target) return data;
+        lines[line] = raw.replace(/\r?$/, (end) => ' ↗ [[' + name + ']]' + end);
+        linked = true;
+        return lines.join('\n');
+      });
+    } catch (e) {
+      linked = false;
+      if (!state.path) new Notice('Could not confirm a save. Check the destination before trying again.');
+    } finally {
+      state.busy = false;
+      if (linked) this.rememberLink(pending, null);
+      if (linked || !state.path) this.carries.delete(key);
+      if (state.path) {
+        const fragment = createFragment();
+        fragment.append(linked ? 'Linked. ' : 'Saved without a link. Check the original line. ');
+        const button = fragment.createEl('button', { text: 'Open ' + state.path.split('/').pop().replace(/\.md$/, '') });
+        const message = new Notice(fragment, linked ? 8000 : 0);
+        button.addEventListener('click', () => {
+          if (vault.getAbstractFileByPath(state.path)) this.app.workspace.openLinkText(state.path, path, true);
+          else new Notice('The saved destination has moved or been deleted.');
+        });
+        if (!linked) {
+          const retry = button.parentElement?.createEl('button', { text: 'Retry link' });
+          retry?.addEventListener('click', () => { message.hide(); this.carryLine(path, line, text, state.tag); });
+          const dismiss = button.parentElement?.createEl('button', { text: 'Forget pending link' });
+          dismiss?.addEventListener('click', () => {
+            this.rememberLink(pending, null);
+            this.carries.delete(key);
+            message.hide();
+            new Notice('The destination still exists. Check it before creating another.');
+          });
+        }
+      }
+      this.inboxMoved();
+      this.refreshViews(true);
+      if (this.side) this.side.refresh();
+    }
   }
 
   /* Whether ICOR Planner can add a task for Focus (its api.addTask, 1.1.0 on). */
@@ -12287,7 +12419,8 @@ class IcorFocusPlugin extends Plugin {
 
   async loadSettings() {
     const saved = (await this.loadData()) || {};
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, saved);
+    // Existing installations keep their queue until the owner opts in.
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, { flaggedOnly: !Object.keys(saved).length }, saved);
     if (!this.settings.opens) this.settings.opens = {};
     /* 1.x kept the range and "My Life + contacts" on their own */
     if (!saved.filters) {
@@ -12370,7 +12503,7 @@ const SKIP_KEEP_DAYS = 120;
 const CARRY_TAGS = ['task', 'speedy', 'note', 'journal', 'idea', 'project', 'goal', 'habit', 'topic', 'person', 'company', 'source', 'document', 'video', 'meeting', 'outline', 'draft'];
 
 const LIST_MARK = /^(\s*)((?:[-*+]|\d+[.)])\s+)?(\[([ xX\-/])\]\s+)?/;
-const CARRIED_MARK = /→\s*!?\[\[[^\]]+\]\]\s*$/;
+const CARRIED_MARK = /[→↗]\s*!?\[\[[^\]]+\]\]\s*$/;
 const EMBED_END = /\S\s+!\[\[[^\]]+\]\]\s*$/;
 const ONLY_LINK = /^!?\[\[[^\]]+\]\]$/;
 const END_TAG = /(?:^|\s)#([\p{L}\p{N}_/-]+)\s*$/u;
@@ -12412,7 +12545,8 @@ function isCarried(raw, tags, madeFrom) {
   const body = String(raw || '').replace(LIST_MARK, '').trim();
   if (ONLY_LINK.test(body)) return true;
   const t = END_TAG.exec(body);
-  if (t && (tags || carryTagsOf(null)).has(t[1].toLowerCase())) return true;
+  // The schema includes a review note type. A literal #review is still a follow-up until resolved.
+  if (t && t[1].toLowerCase() !== 'review' && (tags || carryTagsOf(null)).has(t[1].toLowerCase())) return true;
   if (typeof madeFrom === 'function') {
     for (const target of linkTargetsOf(body)) { try { if (madeFrom(target)) return true; } catch (e) { /* unknown: open */ } }
   }
@@ -12446,7 +12580,7 @@ function openLines(text, tags, madeFrom) {
     const indent = raw.length - raw.replace(/^\s+/, '').length;
     if (carriedIndent >= 0) { if (indent > carriedIndent) continue; carriedIndent = -1; }
     if (/^#{1,6}\s/.test(line) || /^(-{3,}|\*{3,}|_{3,})$/.test(line) || /^\|/.test(line) || /^<!--/.test(line)) continue;
-    if (isCarried(raw, tagSet, madeFrom)) { carriedIndent = indent; continue; }
+    if (isCarried(raw, tagSet, needsReview(raw) ? null : madeFrom)) { if (!/↗\s*\[\[[^\]]+\]\]\s*$/.test(line)) carriedIndent = indent; continue; }
     const words = wordsOf(raw);
     if (!words || ONLY_LINK.test(raw.replace(LIST_MARK, '').trim())) continue;
     out.push({ line: i, text: line, words });
@@ -12498,7 +12632,13 @@ function dayBefore(date) { return D.addDaysKey(date, -1); }
  *   skipped: the Nothing-to-do marks
  *   madeFrom: (day) => (target) => whether that link's note was made from that day's note (2.14.2), or null
  * → { day, lines, earlier: [{ day, line, text, words }], earlierCount }. Lines of today or later are never listed. */
-function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earlierDays = EARLIER_DAYS }) {
+// Keep the raw line intact for navigation and undo.
+function needsReview(raw) {
+  return /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+\S/.test(raw) || /(?:^|\s)#review\s*$/i.test(raw);
+}
+
+function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earlierDays = EARLIER_DAYS, flaggedOnly = false }) {
+  const context = [];
   const day = dayBefore(date);
   const read = (d) => {
     if (d >= today) return [];
@@ -12506,10 +12646,15 @@ function processPlan({ date, today, notes, skipped, tags, madeFrom = null, earli
     if (text == null) return [];
     return openLines(text, tags, typeof madeFrom === 'function' ? madeFrom(d) : null).filter((l) => !isSkipped(skipped, d, l.text)).map((l) => Object.assign({ day: d }, l));
   };
-  const lines = read(day);
+  const select = (d) => read(d).filter((line) => {
+    if (!flaggedOnly || needsReview(line.text)) return true;
+    context.push(line);
+    return false;
+  });
+  const lines = select(day);
   const earlier = [];
-  for (let n = 1; n <= earlierDays; n++) earlier.push(...read(D.addDaysKey(day, -n)));
-  return { day, lines, earlier, earlierCount: earlier.length };
+  for (let n = 1; n <= earlierDays; n++) earlier.push(...select(D.addDaysKey(day, -n)));
+  return { day, lines, earlier, earlierCount: earlier.length, ...(flaggedOnly ? { context } : {}) };
 }
 
 /* What the section says about itself: the count that asks for a decision ("3 to process"), or nothing. */
@@ -14230,7 +14375,7 @@ class FocusSide {
     if (!live) return null;
     const folder = this.plugin.dailyFolder ? this.plugin.dailyFolder() : null;
     const sid = this.plugin.idOf ? this.plugin.idOf(this.plugin.schema) : (this.plugin.schema ? 's' : 'n');
-    return [date, D.todayKey(), live.key('struct', 'meta', 'pastDaily'), JSON.stringify(this.plugin.settings.processSkipped || {}), folder || '', sid].join('|');
+    return [date, D.todayKey(), live.key('struct', 'meta', 'pastDaily'), this.plugin.settings.flaggedOnly, JSON.stringify(this.plugin.settings.processSkipped || {}), folder || '', sid].join('|');
   }
 
   /* What This quarter reads: the quarter, the files, the properties, the Planner's answers, the excluded folders. */
@@ -14306,7 +14451,7 @@ class FocusSide {
       if (f && d < today) { try { texts.set(d, await plugin.readText(f)); } catch (e) { /* unreadable */ } }
     }
     const skipped = plugin.settings.processSkipped || {};
-    const plan = P.processPlan({ date: ctx.date, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped, tags: P.carryTagsOf(plugin.schema || null),
+    const plan = P.processPlan({ flaggedOnly: !!plugin.settings.flaggedOnly, date: ctx.date, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped, tags: P.carryTagsOf(plugin.schema || null),
       madeFrom: (d) => (byDay.get(d) && typeof plugin.madeFromOf === 'function' ? plugin.madeFromOf(byDay.get(d)) : null) });
     plan.files = byDay;
     return plan;
@@ -14323,7 +14468,7 @@ class FocusSide {
       store: this.store(), ctx,
     });
     const rows = g.rows;
-    if (!plan.lines.length) IcorKit.sideNote(rows, P.quietText(plan.day, today));
+    if (!plan.lines.length) IcorKit.sideNote(rows, plugin.settings.flaggedOnly ? 'No flags from that day. End a line with #review to revisit it.' : P.quietText(plan.day, today));
     for (const l of plan.lines) this.lineRow(rows, l, plan, ctx);
     // the earlier days' lines are lines too: right after the day before's (1 row until opened)
     if (plan.earlierCount) {
@@ -14565,7 +14710,7 @@ const METHODS = {
      while it stays the same */
   planner: ['today', 'week', 'projects', 'projectTasks', 'events', 'habit', 'setTask', 'open', 'addTask', 'generation', 'task', 'editTask'],
   journal: ['entries', 'streak', 'newEntry', 'open'],
-  objects: ['typeColor', 'typeOf', 'schema'],
+  objects: ['createObject', 'typeColor', 'typeOf', 'schema'],
   chat: ['openWith', 'isReady', 'capabilities'],
   canvases: ['canvasesFor', 'canvasesOfProject'],
   connect: ['journey', 'open'],
@@ -15204,7 +15349,7 @@ class NameModal extends Modal {
 /* The "?" beside the title: what the view is for and its keys, in one quiet sheet. */
 const HELP = {
   today: 'Today answers one question: is everything under control? Your day comes first, then what is overdue, your Inbox and the projects that need you, most urgent first. Select a row to see why it is here and what you can do.',
-  map: 'The Map shows what is closest to you right now. You are in the middle; what had your attention today sits next to you, this week further out, and what nothing touched drifts to the edge as a hollow ring. Each slice is an area of your life, an empty one has a dashed edge, and items in no area sit in Not connected. A bigger badge had more of your attention. The sparkle is work with the AI, a dashed ring the AI alone. Prefer a list? Choose Groups; Focus remembers it on this device.',
+  map: 'The Map shows what is closest to you right now. You are in the middle; what had your attention today sits next to you, this week further out, and what nothing touched drifts to the edge as a hollow ring. Each slice is an area of your life, an empty one has a dashed edge, and items in no area sit in Not connected. A bigger badge means more recorded activity, such as opens and mentions. It cannot measure hours or goal progress. The sparkle is work with the AI, a dashed ring the AI alone. Prefer a list? Choose Groups; Focus remembers it on this device.',
   inbox: 'The Inbox is everything still waiting to be processed: the files in your Inbox folder, a group for each folder in it, the lines of your daily notes not carried on yet, and the sources you have not read. Select a row to see what it is and what you can do with it; Nothing to do sets it aside here and never changes the note.',
   list: 'The List is a table of everything that had your attention: grouped by area of your life, with who did the work and how much attention each day had in the last week. Save the filters as a view; Shift and a number open it.',
 };
@@ -15347,6 +15492,7 @@ class FocusView extends ItemView {
       if (p && k !== id && typeof p.hidden === 'function') p.hidden();
     }
     this.contentEl.dataset.tab = id;
+    this.app.workspace.trigger?.('icor-focus-tab-change');
     if (this.titleEl) this.titleEl.setText(pageTitle(id));
     if (!quiet) this.refresh();
   }
@@ -15988,12 +16134,9 @@ class FocusInboxView extends FocusView {
     return this.plugin.openAtLine(file ? file.path : null, l.line);
   }
 
-  /* Carry a daily line on (2.9.0, Context's Carry on): its tag at the line's end, the words as they are; Undo. */
   async carryLine(l, tag) {
     const file = this.data && this.data.dailyFiles ? this.data.dailyFiles.get(l.day) : null;
-    const done = await this.plugin.carryLine(file ? file.path : null, l.line, l.text, tag);
-    if (done) this.plugin.undoNotice(`Carried on as a ${tag}.`, () => this.plugin.uncarryLine(file.path, l.line, l.text, tag));
-    else new Notice('That line changed in the note. Open it at its line to carry it on.');
+    return this.plugin.carryLine(file ? file.path : null, l.line, l.text, tag);
   }
 
   /* Nothing to do on a daily line: the same mark as the daily page's To process (data.json, never the note). */

@@ -34,6 +34,8 @@ class InboxPanel {
     if (!data.inbox) {
       root.createDiv({ cls: 'ifocus-empty-line', text: 'This vault has no Inbox folder. Make a folder called "Inbox" and what lands in it waits here.' });
     }
+    const counts = I.countsOf(data);
+    this.empty(root, counts.files + ' waiting files · ' + counts.lines + ' earlier lines · ' + counts.sources + ' unread sources');
     for (const g of data.groups) this.fileGroup(root, g);
     this.linesGroup(root, data.lines);
     this.sourcesGroup(root, data.sources);
@@ -144,7 +146,51 @@ class InboxPanel {
     const wrap = this.section(id);
     const folded = this.head(wrap, id, { title: 'From your daily notes', count: lines.length, icon: 'quote' });
     if (folded) return;
-    if (!lines.length) { this.empty(wrap, 'Every line of your recent daily notes is carried on. Write a thought in today\'s note and it waits here tomorrow.'); return; }
+    const days = (this.plugin.historyDays || P.EARLIER_DAYS) + 1;
+    const flags = !!this.plugin.settings?.flaggedOnly;
+    this.empty(wrap, flags && !this.plugin.showLegacyTags
+      ? 'End a line with #review or leave an unchecked box to see it here from tomorrow. Previous ' + days + ' days.'
+      : 'Reviewing open daily lines from the previous ' + days + ' days.');
+    const mode = wrap.createEl('button', { cls: 'ifocus-more', text: flags ? 'Review all open lines instead' : 'Review only flags and open checkboxes' });
+    mode.addEventListener('click', async () => {
+      mode.disabled = true;
+      this.plugin.settings.flaggedOnly = !flags;
+      try { await this.plugin.saveSettings(); }
+      catch { this.plugin.settings.flaggedOnly = flags; mode.disabled = false; this.empty(wrap, 'Could not save your review preference.'); return; }
+      this.plugin.showLegacyTags = false;
+      this.plugin.inboxMoved();
+      this.plugin.side?.refresh();
+      this.plugin.refreshViews(true);
+    });
+    const context = this.data.context || [];
+    if (context.length) {
+      const group = wrap.createEl('details', { cls: 'ifocus-daily-context' });
+      group.createEl('summary', { text: 'On the day · ' + context.length + ' lines for context' });
+      group.addEventListener('toggle', () => {
+        if (!group.open || group.childElementCount > 1) return;
+        let day = '';
+        for (const l of context) {
+          if (day !== l.day) { day = l.day; group.createEl('strong', { text: P.shortDay(day) }); }
+          const line = group.createEl('button', { cls: 'ifocus-more', text: l.words });
+          line.addEventListener('click', () => this.host.openLine(l));
+        }
+      });
+    }
+    const older = wrap.createEl('button', { cls: 'ifocus-more', text: 'Look back 30 more days' });
+    older.addEventListener('click', () => {
+      older.disabled = true;
+      this.plugin.historyDays = days + 29;
+      this.plugin.inboxMoved();
+      this.plugin.refreshViews(true);
+    });
+    const tagged = wrap.createEl('button', { cls: 'ifocus-more', text: this.plugin.showLegacyTags ? 'Hide older tagged lines' : 'Review older tagged lines' });
+    tagged.addEventListener('click', () => {
+      this.plugin.showLegacyTags = !this.plugin.showLegacyTags;
+      this.plugin.inboxMoved();
+      this.plugin.refreshViews(true);
+    });
+    if (this.plugin.showLegacyTags) this.empty(wrap, 'Older versions could add #task, #note or #source without creating anything. Check for an existing destination before creating one.');
+    if (!lines.length) return;
     const list = this.list(wrap, `From your daily notes, ${lines.length}`);
     const all = this.expanded.has(id);
     const shown = all ? lines : lines.slice(0, I.GROUP_SHOWN);
@@ -160,15 +206,12 @@ class InboxPanel {
     if (shown.length < lines.length) this.more(wrap, id, lines.length - shown.length);
   }
 
-  /* 2.9.0 (ICOR-71): Context's "Selected in Inbox" shows the line in the person's words, where it came from, and
-     Carry on: as a task, a note or a source (the line's own tag, #task, #note or #source, added at its end, Undo in
-     the notice; the person's words stay as they are), or open it at its line. */
   lineSubject(l) {
     const host = this.host;
     const file = host.data && host.data.dailyFiles ? host.data.dailyFiles.get(l.day) : null;
     const carry = (tag, label, key, icon) => ({ id: `carry-${tag}`, label, icon, key, short: label.toLowerCase(), run: () => host.carryLine(l, tag) });
-    return { id: `line:${l.day}:${l.text}`, icon: 'quote', quote: true, title: l.words, label: `${l.words}, from ${P.shortDay(l.day)}`, kindLine: `Daily note · ${P.shortDay(l.day)}`,
-      why: 'A line you wrote that was not carried on yet.',
+    return { id: `line:${l.day}:${l.line}:${l.text}`, icon: 'quote', quote: true, title: l.words, label: `${l.words}, from ${P.shortDay(l.day)}`, kindLine: `Daily note · ${P.shortDay(l.day)}`,
+      why: 'Open at line to read the whole thought. Creating a task, note or source adds a link here. Nothing to do hides the line and keeps your words.',
       props: [{ k: 'From', v: file ? file.basename : P.shortDay(l.day) }, { k: 'Written', v: P.shortDay(l.day), num: true }],
       doTitle: 'Carry on',
       actions: [
@@ -188,7 +231,8 @@ class InboxPanel {
     const schema = this.plugin.schema || null;
     const folded = this.head(wrap, id, { title: 'Sources to read', count: sources.length, type: S.T.source });
     if (folded) return;
-    if (!sources.length) { this.empty(wrap, 'Nothing in your reading queue. Clip an article or a video and it waits here.'); return; }
+    this.empty(wrap, 'Outer World · Set your Web Clipper template to folder 06 Sources and type source. Mark read when finished, then decide what to use.');
+    if (!sources.length) return;
     const list = this.list(wrap, `Sources to read, ${sources.length}`);
     const all = this.expanded.has(id);
     const shown = all ? sources : sources.slice(0, I.GROUP_SHOWN);

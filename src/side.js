@@ -87,7 +87,7 @@ class FocusSide {
     if (!live) return null;
     const folder = this.plugin.dailyFolder ? this.plugin.dailyFolder() : null;
     const sid = this.plugin.idOf ? this.plugin.idOf(this.plugin.schema) : (this.plugin.schema ? 's' : 'n');
-    return [date, D.todayKey(), live.key('struct', 'meta', 'pastDaily'), JSON.stringify(this.plugin.settings.processSkipped || {}), folder || '', sid].join('|');
+    return [date, D.todayKey(), live.key('struct', 'meta', 'pastDaily'), this.plugin.settings.flaggedOnly, JSON.stringify(this.plugin.settings.processSkipped || {}), folder || '', sid].join('|');
   }
 
   /* What This quarter reads: the quarter, the files, the properties, the Planner's answers, the excluded folders. */
@@ -163,7 +163,7 @@ class FocusSide {
       if (f && d < today) { try { texts.set(d, await plugin.readText(f)); } catch (e) { /* unreadable */ } }
     }
     const skipped = plugin.settings.processSkipped || {};
-    const plan = P.processPlan({ date: ctx.date, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped, tags: P.carryTagsOf(plugin.schema || null),
+    const plan = P.processPlan({ flaggedOnly: !!plugin.settings.flaggedOnly, date: ctx.date, today, notes: (d) => (texts.has(d) ? texts.get(d) : null), skipped, tags: P.carryTagsOf(plugin.schema || null),
       madeFrom: (d) => (byDay.get(d) && typeof plugin.madeFromOf === 'function' ? plugin.madeFromOf(byDay.get(d)) : null) });
     plan.files = byDay;
     return plan;
@@ -180,7 +180,7 @@ class FocusSide {
       store: this.store(), ctx,
     });
     const rows = g.rows;
-    if (!plan.lines.length) IcorKit.sideNote(rows, P.quietText(plan.day, today));
+    if (!plan.lines.length) IcorKit.sideNote(rows, plugin.settings.flaggedOnly ? 'No flags from that day. End a line with #review to revisit it.' : P.quietText(plan.day, today));
     for (const l of plan.lines) this.lineRow(rows, l, plan, ctx);
     // the earlier days' lines are lines too: right after the day before's (1 row until opened)
     if (plan.earlierCount) {

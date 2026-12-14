@@ -86,7 +86,7 @@ class NameModal extends Modal {
 /* The "?" beside the title: what the view is for and its keys, in one quiet sheet. */
 const HELP = {
   today: 'Today answers one question: is everything under control? Your day comes first, then what is overdue, your Inbox and the projects that need you, most urgent first. Select a row to see why it is here and what you can do.',
-  map: 'The Map shows what is closest to you right now. You are in the middle; what had your attention today sits next to you, this week further out, and what nothing touched drifts to the edge as a hollow ring. Each slice is an area of your life, an empty one has a dashed edge, and items in no area sit in Not connected. A bigger badge had more of your attention. The sparkle is work with the AI, a dashed ring the AI alone. Prefer a list? Choose Groups; Focus remembers it on this device.',
+  map: 'The Map shows what is closest to you right now. You are in the middle; what had your attention today sits next to you, this week further out, and what nothing touched drifts to the edge as a hollow ring. Each slice is an area of your life, an empty one has a dashed edge, and items in no area sit in Not connected. A bigger badge means more recorded activity, such as opens and mentions. It cannot measure hours or goal progress. The sparkle is work with the AI, a dashed ring the AI alone. Prefer a list? Choose Groups; Focus remembers it on this device.',
   inbox: 'The Inbox is everything still waiting to be processed: the files in your Inbox folder, a group for each folder in it, the lines of your daily notes not carried on yet, and the sources you have not read. Select a row to see what it is and what you can do with it; Nothing to do sets it aside here and never changes the note.',
   list: 'The List is a table of everything that had your attention: grouped by area of your life, with who did the work and how much attention each day had in the last week. Save the filters as a view; Shift and a number open it.',
 };
@@ -229,6 +229,7 @@ class FocusView extends ItemView {
       if (p && k !== id && typeof p.hidden === 'function') p.hidden();
     }
     this.contentEl.dataset.tab = id;
+    this.app.workspace.trigger?.('icor-focus-tab-change');
     if (this.titleEl) this.titleEl.setText(pageTitle(id));
     if (!quiet) this.refresh();
   }
@@ -870,12 +871,9 @@ class FocusInboxView extends FocusView {
     return this.plugin.openAtLine(file ? file.path : null, l.line);
   }
 
-  /* Carry a daily line on (2.9.0, Context's Carry on): its tag at the line's end, the words as they are; Undo. */
   async carryLine(l, tag) {
     const file = this.data && this.data.dailyFiles ? this.data.dailyFiles.get(l.day) : null;
-    const done = await this.plugin.carryLine(file ? file.path : null, l.line, l.text, tag);
-    if (done) this.plugin.undoNotice(`Carried on as a ${tag}.`, () => this.plugin.uncarryLine(file.path, l.line, l.text, tag));
-    else new Notice('That line changed in the note. Open it at its line to carry it on.');
+    return this.plugin.carryLine(file ? file.path : null, l.line, l.text, tag);
   }
 
   /* Nothing to do on a daily line: the same mark as the daily page's To process (data.json, never the note). */
